@@ -36,6 +36,8 @@ def _ingest_departments_index(path: str = DEPARTMENTS_TS_PATH) -> Dict[str, Dict
             "slug": slug,
             "code": str_field(obj_src, "code"),
             "name": str_field(obj_src, "name"),
+            "degree": str_field(obj_src, "degree"),
+            "duration": str_field(obj_src, "duration"),
             "tagline": str_field(obj_src, "tagline"),
             "vision": str_field(obj_src, "vision"),
             "mission": str_array_field(obj_src, "mission"),

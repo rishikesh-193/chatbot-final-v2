@@ -16,15 +16,32 @@ tsconfig.tsbuildinfo
 build/
 dist/
 
-# Environment
-.env*.local
+# Environment & API keys
 .env
+.env.*
+.env*.local
+!.env.example
+!chatbot/.env.example
 
-# Logs
+# AWS credentials & SSH keys
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+*aws-credentials*
+*credentials.json
+
+# Logs & temporary outputs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+tmp/
+test-results/
+playwright-report/
+.pytest_cache/
 
 # OS
 .DS_Store
@@ -43,7 +60,8 @@ homepage/*.mp4
 backend/venv/
 backend/data/*.db
 
-# Agent skills installer output
+# Test screenshots
+acceptance_screenshots/
 .agents/
 .claude/skills/
 .kiro/skills/
@@ -95,13 +113,18 @@ faculty profiles/
 .test-build
 
 # Chatbot backend (Python RAG service)
+.venv/
+venv/
 chatbot/.venv/
+chatbot/venv/
 chatbot/chroma_db/
 chatbot/chroma_db_backup_*/
 chatbot/vector_db/
+chatbot/live_web*/
+chatbot/*.pkl
+chatbot/**/*.pkl
 chatbot/__pycache__/
-chatbot/indexes/__pycache__/
-chatbot/ingest/__pycache__/
+chatbot/**/__pycache__/
 chatbot/*.log
 
 # Tool artifacts — skill output and Supabase CLI version cache

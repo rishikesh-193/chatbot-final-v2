@@ -35,9 +35,18 @@ def resolve(relative_path: str) -> str:
     Pages live under app/(frontend)/ (a Next.js route group). Callers keep the
     public-looking 'app/admissions/page.tsx' form; it is mapped here, in the one
     place every data file is resolved, when the file is not at the plain path."""
-    path = os.path.join(FRONTEND_ROOT, relative_path)
+    # Path traversal protection: ensure resolved path remains strictly within FRONTEND_ROOT
+    norm_path = os.path.abspath(os.path.join(FRONTEND_ROOT, relative_path))
+    try:
+        common = os.path.commonpath([norm_path, FRONTEND_ROOT])
+    except Exception:
+        raise ValueError(f"Path traversal detected: {relative_path}")
+    if common != FRONTEND_ROOT:
+        raise ValueError(f"Path traversal detected: {relative_path}")
+
+    path = norm_path
     if relative_path.startswith("app/") and not os.path.exists(path):
-        grouped = os.path.join(FRONTEND_ROOT, "app", "(frontend)", relative_path[len("app/"):])
+        grouped = os.path.abspath(os.path.join(FRONTEND_ROOT, "app", "(frontend)", relative_path[len("app/"):]))
         if os.path.exists(grouped):
             return grouped
     return path
@@ -79,14 +88,13 @@ REQUIRED_DATA_FILES = [
     ("lib/transport-routes.ts", "Transport/bus route lookup (indexes/campus_index.py)"),
     ("lib/research.ts", "Research page summaries (website_content.py)"),
     ("lib/info-pages.ts", "Website content summaries + administrator contacts (website_content.py, administration_directory.py)"),
+    ("lib/examinations.ts", "Examinations and COE contacts (administration_directory.py)"),
     ("app/admissions/fees/page.tsx", "Admissions fees summary (website_content.py)"),
     ("app/admissions/why-mlrit/page.tsx", "Why MLRIT summary (website_content.py)"),
-    ("app/admissions/page.tsx", "Admissions overview summary (website_content.py)"),
+    ("app/admissions/AdmissionsPageView.tsx", "Admissions overview summary (website_content.py)"),
     ("app/examinations/page.tsx", "Examinations overview summary (website_content.py)"),
     ("app/iqac/page.tsx", "IQAC summary (website_content.py)"),
     ("app/examinations/regulations/page.tsx", "Regulations summary (website_content.py)"),
-    ("app/examinations/support/page.tsx", "Controller of Examinations contact (administration_directory.py)"),
-    ("app/placements/support/page.tsx", "Placement Officer contact (administration_directory.py)"),
     ("app/admissions/support/page.tsx", "Admission Officer contact (administration_directory.py)"),
     ("app/iqac/support/page.tsx", "IQAC Coordinator contact (administration_directory.py)"),
 ]

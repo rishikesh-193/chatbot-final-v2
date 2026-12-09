@@ -1,3 +1,4 @@
+
 """
 Descriptive department data (vision/mission/HOD/labs/history), merged from
 lib/departments.ts + lib/dept-data.ts. Feeds the existing website-content-
@@ -25,6 +26,10 @@ class DepartmentIndex:
 
     def has(self, slug: str) -> bool:
         return (slug or "").lower() in self.by_slug
+
+    @property
+    def departments(self) -> Dict[str, Dict[str, Any]]:
+        return self.by_slug
 
     def to_context_text(self, slug: str) -> str:
         """Flattens one department's descriptive fields into an LLM-context

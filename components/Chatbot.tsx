@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { DEFAULT_BROCHURE } from '@/lib/content/documents-shared';
 import Link from 'next/link';
+import ExaminationSelector from './ExaminationSelector';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   MessageSquare, X, Send, User, Loader2,
@@ -15,15 +16,71 @@ import { cn } from '@/lib/utils';
 
 type EntityLink = { label: string; url: string };
 
+type SyllabusOption = {
+  label: string;
+  value: string;
+  message: string;
+};
+
+type SyllabusCourseItem = {
+  code: string;
+  title: string;
+  pdf?: string;
+};
+
+type SyllabusUI = {
+  step: 'regulation' | 'department' | 'semester' | 'result';
+  step_number: number;
+  title: string;
+  selected: {
+    regulation?: string | null;
+    department?: string | null;
+    year?: number | null;
+    sem?: number | null;
+  };
+  options?: SyllabusOption[];
+  complete_pdf?: { label: string; url: string } | null;
+  syllabus_page_url?: string | null;
+  courses?: SyllabusCourseItem[];
+};
+
+type ClubOption = {
+  label: string;
+  message: string;
+  category?: string;
+  url?: string;
+};
+
+type ClubsUI = {
+  mode: 'detail' | 'directory';
+  club_id?: string | null;
+  club_name?: string | null;
+  join_url?: string | null;
+  category?: string | null;
+  options?: ClubOption[];
+};
+
+type ChatSource = {
+  source?: string;
+  file?: string;
+  page?: number;
+  url?: string;
+  source_type?: string;
+  fetched_at?: string;
+  verified_live?: boolean;
+};
+
 type Message = {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
   navigation_target?: string;
   navigation_url?: string;
-  sources?: Array<{ source: string; page?: number }>;
+  sources?: ChatSource[];
   isError?: boolean;
   entities?: EntityLink[];
+  syllabus_ui?: SyllabusUI | null;
+  clubs_ui?: ClubsUI | null;
 };
 
 type ConnectionStatus = 'idle' | 'connecting' | 'online' | 'offline';
@@ -69,6 +126,44 @@ function isExternalOrAsset(href: string): boolean {
   return /\.[a-z0-9]{2,5}$/i.test(path);
 }
 
+function isSafeUrl(href: string): boolean {
+  if (!href || typeof href !== 'string') return false;
+  const trimmed = href.trim();
+  if (!trimmed) return false;
+
+  // 1. Explicitly reject control characters and dangerous pseudo-protocols
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return false;
+  if (/^(javascript|data|vbscript|file|blob|about|chrome|intent):/i.test(trimmed)) {
+    return false;
+  }
+
+  // 2. Reject protocol-relative external URLs (e.g. "//evil.com")
+  if (trimmed.startsWith('//')) {
+    return false;
+  }
+
+  // 3. Approved relative internal routes: must start with '/' followed by path, or '#' or '?'
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    if (/[\s\\]/.test(trimmed)) return false;
+    return true;
+  }
+  if (trimmed.startsWith('#') || trimmed.startsWith('?')) {
+    return !/[\s]/.test(trimmed);
+  }
+
+  // 4. Absolute URLs: Allow strictly http: and https: protocols with valid hostname
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return Boolean(parsed.hostname && parsed.hostname.length > 0);
+    }
+    return false;
+  } catch {
+    // Malformed URL or unparseable scheme
+    return false;
+  }
+}
+
 function SmartLink({
   href,
   className,
@@ -78,6 +173,9 @@ function SmartLink({
   className?: string;
   children: React.ReactNode;
 }) {
+  if (!isSafeUrl(href)) {
+    return <span className={className}>{children}</span>;
+  }
   if (isExternalOrAsset(href)) {
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
@@ -123,6 +221,9 @@ function getPrimaryLabel(msg: Message): string {
   const target = msg.navigation_target?.toLowerCase();
   const url = msg.navigation_url ?? '';
   if (url.includes('#all-faculty')) return 'View Faculty Profile';
+  if (url.startsWith('/campus/clubs/')) {
+    return msg.clubs_ui?.club_name ? `Explore ${msg.clubs_ui.club_name}` : 'Explore Club Page';
+  }
   if (target && DEPARTMENT_SLUGS.includes(target)) return 'View Department';
   if (!target) return 'View Page';
   if (PRIMARY_ACTION_LABELS[target]) return PRIMARY_ACTION_LABELS[target];
@@ -184,8 +285,15 @@ function getSmartActions(msg: Message, brochureUrl: string = DEFAULT_BROCHURE): 
       { label: 'Placement Cell', href: '/placements/overview' },
       { label: 'Placement Statistics', href: '/placements/statistics' },
     ];
-  } else if (target === 'chronicles' || /\bchronicles?\b/.test(text)) {
-    actions = [{ label: 'View Chronicles', href: '/chronicles' }];
+  } else if (target === 'clubs' || /\bchronicles?\b/.test(text)) {
+    if (target === 'clubs' && msg.navigation_url?.startsWith('/campus/clubs/')) {
+      actions = [{ label: 'View Clubs', href: '/campus/clubs' }];
+      if (msg.clubs_ui?.join_url && isSafeUrl(msg.clubs_ui.join_url)) {
+        actions.push({ label: `Join ${msg.clubs_ui.club_name ?? 'Club'}`, href: msg.clubs_ui.join_url });
+      }
+    } else if (target !== 'clubs') {
+      actions = [{ label: 'View Chronicles', href: '/chronicles' }];
+    }
   }
 
   // Never duplicate the primary navigation CTA already shown for this message.
@@ -314,16 +422,23 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
   return <>{nodes}</>;
 }
 
-// Parse **bold** segments, then run entity/key-info highlighting over the
-// remaining plain text. A bold segment that matches (fully or in part) one of
-// the response's `entities` (e.g. a name in a faculty/HOD list) becomes clickable.
+// Parse **bold** and [label](url) markdown segments, then run entity/key-info
+// highlighting over remaining plain text.
 function parseInline(text: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
-  return text.split(/(\*\*.*?\*\*)/g).map((part, i) => {
+  return text.split(/(\*\*.*?\*\*|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
         <React.Fragment key={`${keyPrefix}-b${i}`}>
           {renderBoldSegment(part.slice(2, -2), `${keyPrefix}-b${i}`, entities)}
         </React.Fragment>
+      );
+    }
+    const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (linkMatch) {
+      return (
+        <SmartLink key={`${keyPrefix}-l${i}`} href={linkMatch[2]} className={LINK_TEXT_CLASSNAME}>
+          {linkMatch[1]}
+        </SmartLink>
       );
     }
     return (
@@ -371,8 +486,8 @@ function formatContent(content: string, entities?: EntityLink[]) {
     const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ');
     const numberedMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
 
-    // A line that is entirely bold (optionally trailing ':') reads as a section heading.
-    const headingMatch = trimmed.match(/^\*\*(.+?)\*\*:?$/);
+    // A line that is entirely bold (optionally trailing ':') or an ATX markdown heading reads as a section heading.
+    const headingMatch = trimmed.match(/^\*\*(.+?)\*\*:?$/) || trimmed.match(/^#{1,6}\s+(.+?)\s*#*$/);
 
     if (headingMatch) {
       flushAll();
@@ -442,7 +557,13 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
   const [status, setStatus] = useState<ConnectionStatus>('idle');
   const [unreadCount, setUnreadCount] = useState(0);
   const [showScrollDown, setShowScrollDown] = useState(false);
-  const [sessionId] = useState(() => `session-${Date.now()}`);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const [sessionId] = useState(() => {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return `session-${crypto.randomUUID()}`;
+    }
+    return `session-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+  });
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -461,7 +582,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     scrollToBottom();
   }, [messages, isLoading, scrollToBottom]);
 
-  // Show scroll-down button when user scrolls up
+  // Show scroll-down button when user scrolls up & isolate wheel scroll from page smooth-scrollers
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -469,8 +590,15 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
       const isScrolledUp = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
       setShowScrollDown(isScrolledUp);
     };
+    const handleWheel = (e: WheelEvent) => {
+      e.stopPropagation();
+    };
     el.addEventListener('scroll', handleScroll);
-    return () => el.removeEventListener('scroll', handleScroll);
+    el.addEventListener('wheel', handleWheel, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', handleScroll);
+      el.removeEventListener('wheel', handleWheel);
+    };
   }, [isOpen]);
 
   // Track unread messages when minimized
@@ -546,6 +674,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
           navigation_url: data.navigation_url,
           entities: data.entities,
           sources: data.sources,
+          syllabus_ui: data.syllabus_ui ?? null,
+          clubs_ui: data.clubs_ui ?? null,
         },
       ]);
     } catch (err) {
@@ -597,6 +727,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
         {isOpen && !isMinimized && (
           <motion.div
             key="chat-panel"
+            data-lenis-prevent="true"
+            data-testid="chat-panel"
             initial={{ opacity: 0, y: 8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -612,7 +744,28 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
             <div className="bg-green-700 px-4 py-3 flex items-center justify-between text-white flex-shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center ring-2 ring-white/20 overflow-hidden p-1">
-                  <img src="/assets/mlrit-emblem.png" alt="MLRIT" className="w-full h-full object-contain" />
+                  {!logoFailed ? (
+                    <img
+                      src="/vectors/mlrit-logo-colorful.svg"
+                      alt="MLRIT"
+                      className="w-full h-full object-contain"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.src.endsWith('/vectors/mlrit-logo-colorful.svg')) {
+                          target.src = '/vectors/mlrit-logo.svg';
+                        } else {
+                          setLogoFailed(true);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <div
+                      className="w-full h-full rounded-full bg-green-700 flex items-center justify-center text-[10px] font-bold text-white tracking-tight"
+                      aria-label="MLRIT"
+                    >
+                      MLR
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="font-semibold text-sm leading-tight">MLRIT Assistant</div>
@@ -640,7 +793,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
             {/* Messages */}
             <div
               ref={scrollRef}
-              className="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-white relative scroll-smooth"
+              data-lenis-prevent="true"
+              className="flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-4 space-y-4 bg-white relative scroll-smooth"
             >
               {messages.map((msg, idx) => {
                 const smartActions = idx === 0 ? [] : getSmartActions(msg, brochureUrl);
@@ -684,16 +838,127 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                       </div>
                     )}
 
-                    {/* Navigation CTA — hidden for multi-entity responses, which use
-                        inline clickable names instead of a single generic button. */}
-                    {msg.navigation_url && !(msg.entities && msg.entities.length > 0) && (
-                      <SmartLink
-                        href={msg.navigation_url}
-                        className="mt-2.5 flex items-center justify-between gap-2 px-3 py-2 bg-green-50 rounded-xl text-green-800 font-semibold text-[11px] hover:bg-green-100 transition-colors border border-green-200"
-                      >
-                        <span>→ {getPrimaryLabel(msg)}</span>
-                        <Navigation2 className="w-3 h-3 rotate-45" />
-                      </SmartLink>
+                    {/* Interactive Syllabus Step Selector & PDF Controls */}
+                    {msg.role === 'assistant' && msg.syllabus_ui && (
+                      <div className="mt-2.5 p-2.5 rounded-xl bg-green-50/70 border border-green-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-green-800">
+                            {msg.syllabus_ui.title}
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {msg.syllabus_ui.selected?.regulation && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-700 text-white">
+                                {msg.syllabus_ui.selected.regulation.toUpperCase()}
+                              </span>
+                            )}
+                            {msg.syllabus_ui.selected?.department && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-700 text-white">
+                                {msg.syllabus_ui.selected.department.toUpperCase()}
+                              </span>
+                            )}
+                            {msg.syllabus_ui.selected?.year && !msg.syllabus_ui.selected?.sem && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-800 border border-green-300">
+                                Year {msg.syllabus_ui.selected.year}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {msg.syllabus_ui.options && msg.syllabus_ui.options.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.syllabus_ui.options.map((opt) => (
+                              <button
+                                key={`${opt.value}-${opt.label}`}
+                                type="button"
+                                disabled={isLoading}
+                                onClick={() => sendMessage(opt.message)}
+                                className="text-[11px] font-medium bg-white hover:bg-green-700 hover:text-white active:scale-[0.97] border border-green-300 text-green-900 rounded-full px-3 py-1 transition-all duration-150 disabled:opacity-50"
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {msg.syllabus_ui.step === 'result' && (
+                          <div className="space-y-1.5">
+                            {msg.syllabus_ui.complete_pdf && isSafeUrl(msg.syllabus_ui.complete_pdf.url) && (
+                              <a
+                                href={msg.syllabus_ui.complete_pdf.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white font-semibold text-[11px] transition-colors"
+                              >
+                                <span>{msg.syllabus_ui.complete_pdf.label}</span>
+                                <Navigation2 className="w-3 h-3 rotate-45" />
+                              </a>
+                            )}
+                            {msg.syllabus_ui.courses && msg.syllabus_ui.courses.some((c) => c.pdf && isSafeUrl(c.pdf)) && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {msg.syllabus_ui.courses
+                                  .filter((c) => c.pdf && isSafeUrl(c.pdf))
+                                  .map((c) => (
+                                    <a
+                                      key={c.code}
+                                      href={c.pdf}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={`${c.code} — ${c.title}`}
+                                      className="text-[10px] font-medium bg-white hover:bg-green-100 border border-green-200 text-green-800 rounded-md px-2 py-1 transition-colors"
+                                    >
+                                      {c.code} PDF
+                                    </a>
+                                  ))}
+                              </div>
+                            )}
+                            {msg.syllabus_ui.syllabus_page_url && isSafeUrl(msg.syllabus_ui.syllabus_page_url) && (
+                              <SmartLink
+                                href={msg.syllabus_ui.syllabus_page_url}
+                                className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-green-800 hover:text-green-950 underline underline-offset-2 pt-0.5"
+                              >
+                                Open Syllabus Portal →
+                              </SmartLink>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Interactive Club Explorer Buttons */}
+                    {msg.role === 'assistant' && msg.clubs_ui && msg.clubs_ui.options && msg.clubs_ui.options.length > 0 && (
+                      <div className="mt-2.5 p-2.5 rounded-xl bg-green-50/70 border border-green-200 space-y-1.5">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-green-800">
+                          {msg.clubs_ui.mode === 'directory' ? 'Explore a Club' : `More about ${msg.clubs_ui.club_name ?? 'this Club'}`}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {msg.clubs_ui.options.map((opt) => (
+                            <button
+                              key={`${opt.label}-${opt.message}`}
+                              type="button"
+                              disabled={isLoading}
+                              onClick={() => sendMessage(opt.message)}
+                              className="text-[11px] font-medium bg-white hover:bg-green-700 hover:text-white active:scale-[0.97] border border-green-300 text-green-900 rounded-full px-2.5 py-1 transition-all duration-150 disabled:opacity-50"
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Navigation CTA / Examination Interactive Selector */}
+                    {!msg.syllabus_ui && msg.navigation_url && !(msg.entities && msg.entities.length > 0) && (
+                      msg.navigation_target === 'examinations' || msg.navigation_url?.startsWith('/examinations') ? (
+                        <ExaminationSelector />
+                      ) : (
+                        <SmartLink
+                          href={msg.navigation_url}
+                          className="mt-2.5 flex items-center justify-between gap-2 px-3 py-2 bg-green-50 rounded-xl text-green-800 font-semibold text-[11px] hover:bg-green-100 transition-colors border border-green-200"
+                        >
+                          <span>→ {getPrimaryLabel(msg)}</span>
+                          <Navigation2 className="w-3 h-3 rotate-45" />
+                        </SmartLink>
+                      )
                     )}
 
                     {/* Smart contextual actions */}

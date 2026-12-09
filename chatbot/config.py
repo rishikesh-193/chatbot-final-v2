@@ -1,14 +1,39 @@
 import os
 from dotenv import load_dotenv
 
+_CHATBOT_DIR = os.path.dirname(os.path.abspath(__file__))
+_REPO_ROOT = os.path.abspath(os.path.join(_CHATBOT_DIR, ".."))
+
+# Load .env from chatbot/ directory first, then repository root, then cwd
+load_dotenv(os.path.join(_CHATBOT_DIR, ".env"))
+load_dotenv(os.path.join(_REPO_ROOT, ".env"))
 load_dotenv()
 
 # API Keys
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
 # Paths
-CHROMA_PERSIST_DIR = os.getenv("CHROMA_PERSIST_DIR", "./chroma_db")
-PDF_DIR = os.getenv("PDF_DIR", "./pdfs")
+env_chroma = os.getenv("CHROMA_PERSIST_DIR")
+chatbot_chroma = os.path.join(_CHATBOT_DIR, "chroma_db")
+if env_chroma and os.path.exists(os.path.join(env_chroma, "chroma.sqlite3")):
+    CHROMA_PERSIST_DIR = env_chroma
+elif os.path.exists(os.path.join(chatbot_chroma, "chroma.sqlite3")):
+    CHROMA_PERSIST_DIR = chatbot_chroma
+elif env_chroma:
+    CHROMA_PERSIST_DIR = env_chroma
+else:
+    CHROMA_PERSIST_DIR = chatbot_chroma
+
+env_pdf = os.getenv("PDF_DIR")
+chatbot_pdf = os.path.join(_CHATBOT_DIR, "pdfs")
+if env_pdf and os.path.isdir(env_pdf):
+    PDF_DIR = env_pdf
+elif os.path.isdir(chatbot_pdf):
+    PDF_DIR = chatbot_pdf
+elif env_pdf:
+    PDF_DIR = env_pdf
+else:
+    PDF_DIR = chatbot_pdf
 
 # Server
 HOST = os.getenv("HOST", "0.0.0.0")
@@ -31,13 +56,41 @@ CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
 MAX_RETRIEVAL_DOCS = 4
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
-LLM_MODEL = "llama-3.1-8b-instant"
+LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
 
 # Hybrid retrieval (BM25 keyword index + re-ranking) settings
 BM25_INDEX_PATH = os.getenv("BM25_INDEX_PATH", os.path.join(CHROMA_PERSIST_DIR, "bm25_index.pkl"))
 INDEX_MANIFEST_PATH = os.getenv("INDEX_MANIFEST_PATH", os.path.join(CHROMA_PERSIST_DIR, "index_manifest.json"))
 RERANK_MODEL = os.getenv("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
 HYBRID_CANDIDATE_K = 8
+
+# Live Website Retrieval & Discovery Settings
+LIVE_WEB_ENABLED = os.getenv("LIVE_WEB_ENABLED", "true").strip().lower() in ("1", "true", "yes")
+LIVE_WEB_BASE_URL = os.getenv("LIVE_WEB_BASE_URL", "https://mlrit.ac.in").rstrip("/")
+LIVE_WEB_USER_AGENT = os.getenv(
+    "LIVE_WEB_USER_AGENT",
+    "MLRIT-Campus-Assistant/1.0 (+https://mlrit.ac.in/)",
+)
+LIVE_WEB_TIMEOUT_SECONDS = float(os.getenv("LIVE_WEB_TIMEOUT_SECONDS", "6.0"))
+LIVE_WEB_MAX_RETRIES = int(os.getenv("LIVE_WEB_MAX_RETRIES", "2"))
+LIVE_WEB_MAX_PAGE_BYTES = int(os.getenv("LIVE_WEB_MAX_PAGE_BYTES", str(2 * 1024 * 1024)))
+LIVE_WEB_MAX_TEXT_CHARS = int(os.getenv("LIVE_WEB_MAX_TEXT_CHARS", "15000"))
+LIVE_WEB_CACHE_TTL_SECONDS = float(os.getenv("LIVE_WEB_CACHE_TTL_SECONDS", "300"))
+LIVE_WEB_DISCOVERY_TTL_SECONDS = float(os.getenv("LIVE_WEB_DISCOVERY_TTL_SECONDS", "1800"))
+LIVE_WEB_RATE_LIMIT_RPS = float(os.getenv("LIVE_WEB_RATE_LIMIT_RPS", "5.0"))
+LIVE_WEB_MAX_DISCOVER_PAGES = int(os.getenv("LIVE_WEB_MAX_DISCOVER_PAGES", "120"))
+LIVE_WEB_INDEX_DIR = os.getenv(
+    "LIVE_WEB_INDEX_DIR",
+    os.path.join(CHROMA_PERSIST_DIR, "live_web_cache"),
+)
+LIVE_WEB_TRUSTED_HOSTS = [
+    h.strip().lower()
+    for h in os.getenv(
+        "LIVE_WEB_TRUSTED_HOSTS",
+        "mlrit.ac.in,www.mlrit.ac.in",
+    ).split(",")
+    if h.strip()
+]
 
 # Website Routes
 WEBSITE_ROUTES = {
@@ -78,6 +131,14 @@ WEBSITE_ROUTES = {
     "alumni": "https://alumni.mlrit.ac.in/",
     "careers": "https://mlrit.ac.in/careers/",
     "about": "/about",
+    "legacy": "/about/legacy",
+    "internal-governance": "/about/internal-governance",
+    "governance": "/about/internal-governance",
+    "vision-mission": "/about/vision-mission/vision-mission",
+    "rankings": "/about/rankings-awards",
+    "facilities": "/student-life/facilities",
+    "mandatory-disclosures": "/mandatory-disclosures",
+    "disclosures": "/mandatory-disclosures",
     "principal": "/about/messages/principal",
 }
 
@@ -97,8 +158,8 @@ COLLEGE_INFO = {
     "website": "https://mlrit.ac.in",
     "departments": ["CSE", "ECE", "EEE", "IT", "CSIT", "Mechanical", "Aeronautical", "AIML", "CSE-CS", "CSE-DS", "MBA", "Freshman"],
     "programs": ["B.Tech", "M.Tech", "MBA", "Ph.D"],
-    "placement_rate": "98%",
-    "highest_package": "44 LPA",
+    "placement_rate": "81%",
+    "highest_package": "58 LPA",
     "students": "11,000+",
     "recruiters": "200+",
 }
@@ -124,7 +185,7 @@ HOD_INFO = {
         "url": "/departments/cse-ds"
     },
     "aiml": {
-        "name": "Dr. Kashi Sai Prasad",
+        "name": "Dr. K Shiva Krishna",
         "role": "Associate Professor & HOD",
         "specialization": "Artificial Intelligence & Machine Learning",
         "url": "/departments/aiml"
@@ -142,9 +203,9 @@ HOD_INFO = {
         "url": None
     },
     "ece": {
-        "name": "Dr. S V S Prasad",
+        "name": "Dr. V. Thrimurthulu",
         "role": "Professor & HOD",
-        "specialization": "Image Processing, VLSI, Signal Processing",
+        "specialization": "VLSI Design, Signal Processing, Communications",
         "url": "/departments/ece"
     },
     "eee": {
@@ -160,9 +221,9 @@ HOD_INFO = {
         "url": "/departments/mechanical"
     },
     "aeronautical": {
-        "name": "Dr. M. Satyanarayana Gupta",
-        "role": "Professor & HOD",
-        "specialization": "FEM, Machine Design, Smart Aerospace",
+        "name": "Algam Sai Kumar",
+        "role": "Head of Department",
+        "specialization": "Aerodynamics, Aircraft Structures, Flight Mechanics",
         "url": "/departments/aeronautical"
     },
     "mba": {
@@ -170,5 +231,11 @@ HOD_INFO = {
         "role": "Professor & HOD",
         "specialization": "Strategic Management, Leadership",
         "url": "/departments/mba"
+    },
+    "hs": {
+        "name": "Dr. Ch. Achi Reddy",
+        "role": "Professor & Head of Department",
+        "specialization": "Humanities and Sciences",
+        "url": "/departments/hs"
     }
 }

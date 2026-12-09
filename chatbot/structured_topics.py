@@ -72,13 +72,104 @@ STRUCTURED_TOPICS: Dict[str, dict] = {
             "amenities", "facility", "campus", "infrastructure",
         ],
         "department_overridable": False,
-        "nav_target": "departments",
+        "nav_target": "student-life",
+        "nav_url_override": "/student-life/facilities",
         "answer": (
-            "**Campus Facilities at MLRIT**\n\n"
-            "- Modern classrooms, well-equipped laboratories, central library, and Wi-Fi-enabled campus.\n"
-            "- Hostel accommodation, cafeteria, sports facilities, transport, and medical/first-aid support.\n"
-            "- Auditoriums and seminar halls for technical and cultural events.\n\n"
-            "Ask about a specific facility (e.g. \"hostel\", \"library\", \"transport\") for more detail."
+            "**Campus Facilities & Amenities at MLRIT**\n\n"
+            "- **Solar-Powered Green Campus:** 31-acre lush campus at Dundigal with open sports grounds and modern academic blocks.\n"
+            "- **Marri Balreddy Library:** Spans 2 floors with 50,000+ volumes, IEEE/Springer subscriptions, digital checkout kiosks, and quiet reading zones.\n"
+            "- **STI Hub (AIM):** Supported by Atal Innovation Mission for student prototyping, robotics, and startup incubation.\n"
+            "- **Health & Care:** Fully staffed on-campus hospital providing 24/7 free medical care to students and hostel residents.\n"
+            "- **Student Conveniences:** Open-air multi-cuisine cafeteria (8 AM – 8 PM), on-campus bank ATM, and stationery/coursework store."
+        ),
+    },
+    "founder": {
+        "keywords": [
+            "who is marri laxman reddy", "who is laxman reddy", "marri laxman reddy",
+            "laxman reddy", "who founded mlrit", "founder of mlrit", "who is the founder",
+            "founder chairman", "founder", "who started mlrit", "founders message",
+            "marri lakshman reddy", "lakshman reddy", "marri lakshman", "lakshman",
+            "marri laxman", "about marri laxman reddy", "about marri lakshman reddy",
+            "abt marri laxman reddy", "abt marri lakshman reddy", "who is marri lakshman reddy",
+            "who is the founder of the college", "college founder", "founder of the college",
+        ],
+        "department_overridable": False,
+        "nav_target": "about",
+        "nav_url_override": "/about/legacy",
+        "answer": (
+            "**Sri Marri Laxman Reddy — Founder & Chairman**\n\n"
+            "Sri Marri Laxman Reddy is the Founder and Chairman of MLR Institute of Technology (MLRIT) and Chairman of KMR Educational Society.\n\n"
+            "- **Founding Vision (2005):** In 2005, he laid the foundation stone of MLRIT at Dundigal, Hyderabad, with a clear promise of *'Right education, bright placements.'* His goal was to provide Telangana students accessible world-class engineering education combined with academic rigor and sports excellence.\n"
+            "- **Institutional Growth:** Under his leadership, MLRIT grew from four foundational engineering branches into a premier UGC Autonomous institution with NAAC Grade 'A' and NBA accreditations, advanced research centers, and top-tier MNC placements.\n"
+            "- **Philanthropy & Mentorship:** A champion of educational philanthropy and sports, the institution is proudly named in his honor."
+        ),
+    },
+    "legacy": {
+        "keywords": [
+            "legacy", "about legacy", "mlrit legacy", "history of mlrit",
+            "institutional timeline", "milestones", "history", "founding story",
+            "two decades of excellence", "milestones that shaped mlrit",
+            "when was mlrit founded and by whom", "how was mlrit established",
+        ],
+        "department_overridable": False,
+        "nav_target": "about",
+        "nav_url_override": "/about/legacy",
+        "answer": (
+            "**The MLRIT Legacy — Two Decades of Excellence (Est. 2005):**\n\n"
+            "MLR Institute of Technology was founded in 2005 by **Sri Marri Laxman Reddy** and his family under the **KMR Educational Society** at Dundigal, Hyderabad, with the founding promise of *'Right education, bright placements.'*\n\n"
+            "**Key Institutional Milestones:**\n"
+            "- **2005:** Founding of MLRIT with inaugural intake across CSE, ECE, MECH, and EEE.\n"
+            "- **2008:** First graduating batch placed across top tech multinationals (Wipro, Infosys, TCS); CSE achieves NBA accreditation.\n"
+            "- **2011:** Postgraduate M.Tech programmes launched with JNTUH-recognized research centres.\n"
+            "- **2015 / 2022:** UGC Autonomous status granted, enabling industry-aligned curriculum and independent examinations.\n"
+            "- **2017:** Intellectual Property Facilitation Centre (IPFC) established for patents and student innovation.\n"
+            "- **2019:** NAAC Institutional Grade 'A' accreditation granted.\n"
+            "- **2024–Present:** Next-generation programs launched in AI, ML, Data Science, Cyber Security, and Aerospace Engineering."
+        ),
+    },
+    "internal_governance": {
+        "keywords": [
+            "internal governance", "governance", "governing body", "who leads mlrit",
+            "leadership structure", "statutory bodies", "board of governors",
+        ],
+        "department_overridable": False,
+        "nav_target": "about",
+        "nav_url_override": "/about/internal-governance",
+        "answer": (
+            "**Internal Governance at MLRIT**\n\n"
+            "- **Leadership:** Led by Director Dr. V. Radhika Devi and Principal Dr. S.V.S. Prasad.\n"
+            "- **Governing Body:** Functions under KMR Educational Society with Founder Chairman Sri Marri Laxman Reddy, Vice Chairman Mr. M. Dhiren Reddy / Sri Marri Rajashekhar Reddy, and Secretary Ms. M. Anushreya Reddy / Sri Marri Shravan Kumar Reddy, along with JNTUH university nominees and state government representatives.\n"
+            "- **Statutory Bodies:** Academic Council, Boards of Studies (BOS), Finance Committee, and Internal Quality Assurance Cell (IQAC)."
+        ),
+    },
+    "vision_mission": {
+        "keywords": [
+            "vision and mission", "vision & mission", "vision", "mission",
+            "core values", "quality policy", "what we stand for",
+        ],
+        "department_overridable": False,
+        "nav_target": "about",
+        "nav_url_override": "/about/vision-mission/vision-mission",
+        "answer": (
+            "**Vision & Mission of MLRIT**\n\n"
+            "- **Vision:** To produce graduates who possess technical excellence, research capability, innovation, and entrepreneurial mindset, grounded in human values and leadership qualities to serve the nation.\n"
+            "- **Mission:** Provide state-of-the-art educational infrastructure, foster industry-academia collaboration, encourage multidisciplinary research, and instill discipline and social responsibility.\n"
+            "- **Core Values:** Academic integrity, continuous learning, student-centric growth, and innovation with societal impact."
+        ),
+    },
+    "mandatory_disclosures": {
+        "keywords": [
+            "mandatory disclosures", "disclosure", "aicte mandatory disclosure", "aicte approval",
+            "statutory committees", "anti ragging", "grievance redressal", "icc",
+        ],
+        "department_overridable": False,
+        "nav_target": "about",
+        "nav_url_override": "/mandatory-disclosures",
+        "answer": (
+            "**Mandatory Disclosures & Statutory Committees at MLRIT**\n\n"
+            "- **AICTE Mandatory Disclosures:** Annual statutory disclosure filings published year-wise from 2017–18 through 2025–26 on the institutional file server.\n"
+            "- **Statutory Committees:** Anti-Ragging Committee & Squad, Grievance Redressal Cell, Internal Complaints Committee (ICC / Women Protection Cell), SC/ST Committee, and OBC Committee.\n"
+            "- **Approvals:** Approved by AICTE, affiliated to JNTUH, accredited by NAAC (Grade A), NBA-accredited branches, and autonomous under UGC."
         ),
     },
     # Note: "principal" is intentionally NOT a structured topic here — it is
@@ -227,7 +318,17 @@ def detect_structured_topic(query: str, department: Optional[str] = None) -> Opt
 
     if best_key and department and best_data.get("department_overridable"):
         return None
-    return best_key
+    if best_key:
+        return best_key
+
+    try:
+        from administration_directory import is_founder_typo_query
+        if is_founder_typo_query(query):
+            return "founder"
+    except ImportError:
+        pass
+
+    return None
 
 
 def build_structured_response(topic_key: str) -> dict:

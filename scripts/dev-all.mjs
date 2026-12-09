@@ -5,23 +5,28 @@
 // at it (see .env.example) even in local dev.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { platform } from 'node:process';
 
 const isWin = platform === 'win32';
 // cmd.exe (spawned under shell:true on Windows) mis-parses a forward-slash exe
 // path as flags and only sees the directory name — must be backslashes here.
-const chatbotPythonBin = isWin ? 'chatbot\\.venv\\Scripts\\python.exe' : 'chatbot/.venv/bin/python';
+const chatbotPythonBin = resolve(isWin ? 'chatbot\\.venv\\Scripts\\python.exe' : 'chatbot/.venv/bin/python');
 
 const children = [];
+
+function quoteIfSpaces(str) {
+  return str.includes(' ') && !str.startsWith('"') && !str.endsWith('"') ? `"${str}"` : str;
+}
 
 // On Windows we use shell:true so cmd.exe can resolve npx/python from PATH.
 // DEP0190: passing an args array with shell:true is deprecated — pass a single
 // pre-joined command string instead so Node never concatenates unsafely.
 function run(name, command, args, opts = {}) {
-  const useShell = isWin;
+  const useShell = opts.shell ?? (isWin && !command.endsWith('.exe'));
   // When shell is active, join into one string; otherwise keep args separate.
   const [cmd, spawnArgs] = useShell
-    ? [[command, ...args].join(' '), []]
+    ? [[quoteIfSpaces(command), ...args.map(quoteIfSpaces)].join(' '), []]
     : [command, args];
 
   const child = spawn(cmd, spawnArgs, { stdio: 'inherit', shell: useShell, ...opts });

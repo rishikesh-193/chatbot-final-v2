@@ -46,6 +46,27 @@ def ingest_placements(ts_file_path: str = PLACEMENTS_TS_PATH) -> Dict[str, Any]:
             for y, o, c, h in rows
         ]
 
+    # If YEAR_STATS is generated from PLACEMENT_YEARS, parse PLACEMENT_YEARS directly
+    if not result["year_stats"]:
+        placement_years_text = _extract_const(content, "PLACEMENT_YEARS")
+        if placement_years_text:
+            # Matches entries with year, jobOffers, companiesVisited, highestPackageLpa
+            pattern = re.compile(
+                r"year:\s*['\"](\d+)['\"].*?"
+                r"jobOffers:\s*(\d+).*?"
+                r"companiesVisited:\s*(\d+).*?"
+                r"highestPackageLpa:\s*([\d.]+)",
+                re.DOTALL
+            )
+            for m in pattern.finditer(placement_years_text):
+                y, o, c, h = m.groups()
+                result["year_stats"].append({
+                    "year": y,
+                    "offers": int(o),
+                    "companies": int(c),
+                    "highest": float(h)
+                })
+
     recruiters_text = _extract_const(content, "RECRUITERS")
     if recruiters_text:
         result["recruiters"] = re.findall(r"'([^']+)'", recruiters_text)

@@ -1,6 +1,10 @@
 import json
 import logging
+import os
+import re
+import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import List, Optional, Dict, Any
 
@@ -9,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from config import HOST, PORT, CORS_ORIGINS, GROQ_API_KEY, WEBSITE_ROUTES
 from chatbot import CollegeAssistant
@@ -23,11 +27,50 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Security and DoS controls
+MAX_BODY_BYTES = 65536  # 64 KB max payload size
+_RATE_LIMIT_WINDOW = 60.0  # 1 minute window
+_RATE_LIMIT_MAX = 60  # max 60 requests per minute per IP
+_ip_request_history: Dict[str, List[float]] = {}
+_rate_limit_lock = threading.Lock()
+
+# Trusted Proxies: Only parse X-Forwarded-For if request.client.host is explicitly trusted
+# In single-instance deployment, default is direct peer IP.
+_TRUSTED_PROXIES = set(filter(None, [ip.strip() for ip in os.getenv("TRUSTED_PROXIES", "127.0.0.1,::1").split(",")]))
+
+
+def _get_client_ip(request: Request) -> str:
+    """Safely extract client IP, preventing spoofing via arbitrary X-Forwarded-For headers."""
+    peer_ip = request.client.host if request.client else "unknown"
+    if _TRUSTED_PROXIES and peer_ip in _TRUSTED_PROXIES:
+        xff = request.headers.get("x-forwarded-for")
+        if xff:
+            client_ip = xff.split(",")[0].strip()
+            if client_ip:
+                return client_ip
+    return peer_ip
+
 # Global chatbot instance
 assistant: Optional[CollegeAssistant] = None
 
-# In-memory session storage
-sessions: Dict[str, List[Dict[str, str]]] = {}
+# In-memory session storage with expiration & bounded cleanup
+SESSION_TTL_SECONDS = 3600.0  # 1-hour idle expiration
+MAX_SESSIONS_COUNT = 5000     # Cap active sessions to prevent unbounded memory usage
+sessions: Dict[str, Dict[str, Any]] = {}
+_session_lock = threading.Lock()
+
+
+def _cleanup_expired_sessions() -> None:
+    """Purge sessions inactive for longer than SESSION_TTL_SECONDS to avoid memory leaks."""
+    now = time.time()
+    with _session_lock:
+        expired = [sid for sid, data in sessions.items() if (now - data.get("last_active", 0)) > SESSION_TTL_SECONDS]
+        for sid in expired:
+            sessions.pop(sid, None)
+        if len(sessions) > MAX_SESSIONS_COUNT:
+            sorted_sids = sorted(sessions.keys(), key=lambda sid: sessions[sid].get("last_active", 0))
+            for sid in sorted_sids[: len(sessions) - MAX_SESSIONS_COUNT]:
+                sessions.pop(sid, None)
 
 
 @asynccontextmanager
@@ -93,10 +136,32 @@ class ConversationTurn(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000, description="User message")
-    session_id: str = Field(default="default", description="Session identifier")
+    session_id: str = Field(default_factory=lambda: f"sess_{uuid.uuid4().hex}", description="Session identifier")
     conversation_history: Optional[List[ConversationTurn]] = Field(
         default=None, description="Previous conversation turns"
     )
+
+    @field_validator("message")
+    @classmethod
+    def validate_message(cls, v: str) -> str:
+        if "\x00" in v:
+            raise ValueError("Null bytes are not allowed in messages")
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be empty or whitespace only")
+        return cleaned
+
+    @field_validator("session_id", mode="before")
+    @classmethod
+    def validate_session_id(cls, v: Any) -> str:
+        if v is None or v == "default" or (isinstance(v, str) and not v.strip()):
+            return f"sess_{uuid.uuid4().hex}"
+        if not isinstance(v, str):
+            raise ValueError("Invalid session_id format. Must be a string.")
+        cleaned = v.strip()
+        if not re.match(r"^[A-Za-z0-9_\-]{3,128}$", cleaned):
+            raise ValueError("Invalid session_id format. Must be 3-128 alphanumeric characters, hyphens, or underscores.")
+        return cleaned
 
 
 class EntityLink(BaseModel):
@@ -106,10 +171,12 @@ class EntityLink(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    sources: List[Dict[str, Any]] = []
+    sources: List[Any] = []
     navigation_target: Optional[str] = None
     navigation_url: Optional[str] = None
     entities: List[EntityLink] = []
+    syllabus_ui: Optional[Dict[str, Any]] = None
+    clubs_ui: Optional[Dict[str, Any]] = None
     confidence: float = 0.0
     query_type: str = "general"
     session_id: str
@@ -137,8 +204,35 @@ _start_time = time.time()
 # ─── Middleware ───────────────────────────────────────────────────────────────
 
 @app.middleware("http")
-async def log_requests(request: Request, call_next):
-    """Log all incoming requests and their response times."""
+async def security_and_logging_middleware(request: Request, call_next):
+    """Enforces request body size limits, rate limits per IP, and logs execution timing."""
+    # 1. DoS Mitigation: Request body size limit (64 KB)
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_BODY_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Payload too large. Maximum request size is 64KB."},
+                )
+        except ValueError:
+            pass
+
+    # 2. Defense-in-Depth Rate Limiting per IP
+    client_ip = _get_client_ip(request)
+    now = time.time()
+    cutoff = now - _RATE_LIMIT_WINDOW
+    with _rate_limit_lock:
+        timestamps = [t for t in _ip_request_history.get(client_ip, []) if t > cutoff]
+        if len(timestamps) >= _RATE_LIMIT_MAX:
+            logger.warning(f"Rate limit exceeded for client IP: {client_ip}")
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Rate limit exceeded. Maximum 60 requests per minute allowed."},
+            )
+        timestamps.append(now)
+        _ip_request_history[client_ip] = timestamps
+
     start = time.time()
     response = await call_next(request)
     duration = round((time.time() - start) * 1000, 2)
@@ -174,13 +268,19 @@ async def chat_endpoint(request: ChatRequest):
             detail="Chatbot is not available. Please try again later.",
         )
 
-    session_id = request.session_id
+    session_id = request.session_id or f"sess_{uuid.uuid4().hex}"
+    _cleanup_expired_sessions()
 
     # Build conversation history from request or session storage
     if request.conversation_history is not None:
         history = [{"role": t.role, "content": t.content} for t in request.conversation_history]
     else:
-        history = sessions.get(session_id, [])
+        with _session_lock:
+            sess_entry = sessions.get(session_id)
+            if sess_entry and (time.time() - sess_entry.get("last_active", 0) <= SESSION_TTL_SECONDS):
+                history = list(sess_entry.get("history", []))
+            else:
+                history = []
 
     try:
         # Phase 1 instrumentation (see profiler.py) — a no-op when ENABLE_PROFILING
@@ -200,14 +300,28 @@ async def chat_endpoint(request: ChatRequest):
         # Keep only last 20 turns to prevent memory bloat
         if len(history) > 20:
             history = history[-20:]
-        sessions[session_id] = history
+        with _session_lock:
+            sessions[session_id] = {
+                "history": history,
+                "last_active": time.time(),
+            }
+
+        raw_sources = result.get("sources", [])
+        normalized_sources = []
+        for s in raw_sources:
+            if isinstance(s, dict):
+                normalized_sources.append(s)
+            elif isinstance(s, str):
+                normalized_sources.append({"source": s, "file": s, "page": 1, "department": "General", "snippet": s})
 
         return ChatResponse(
             answer=result["answer"],
-            sources=result.get("sources", []),
+            sources=normalized_sources,
             navigation_target=result.get("navigation_target"),
             navigation_url=result.get("navigation_url"),
             entities=result.get("entities", []),
+            syllabus_ui=result.get("syllabus_ui"),
+            clubs_ui=result.get("clubs_ui"),
             confidence=result.get("confidence", 0.5),
             query_type=result.get("query_type", "general"),
             session_id=session_id,
@@ -232,11 +346,17 @@ async def chat_stream_endpoint(request: ChatRequest):
     if assistant is None:
         raise HTTPException(status_code=503, detail="Chatbot is not available. Please try again later.")
 
-    session_id = request.session_id
+    session_id = request.session_id or f"sess_{uuid.uuid4().hex}"
+    _cleanup_expired_sessions()
     if request.conversation_history is not None:
         history = [{"role": t.role, "content": t.content} for t in request.conversation_history]
     else:
-        history = sessions.get(session_id, [])
+        with _session_lock:
+            sess_entry = sessions.get(session_id)
+            if sess_entry and (time.time() - sess_entry.get("last_active", 0) <= SESSION_TTL_SECONDS):
+                history = list(sess_entry.get("history", []))
+            else:
+                history = []
 
     async def event_source():
         final_answer = ""
@@ -259,7 +379,11 @@ async def chat_stream_endpoint(request: ChatRequest):
 
         history.append({"role": "user", "content": request.message})
         history.append({"role": "assistant", "content": final_answer})
-        sessions[session_id] = history[-20:]
+        with _session_lock:
+            sessions[session_id] = {
+                "history": history[-20:],
+                "last_active": time.time(),
+            }
 
     return StreamingResponse(event_source(), media_type="text/event-stream")
 

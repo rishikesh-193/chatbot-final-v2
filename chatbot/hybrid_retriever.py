@@ -120,9 +120,18 @@ class BM25Index:
         if not self.bm25 or not self.documents:
             return []
         try:
-            scores = self.bm25.get_scores(_tokenize(query))
+            q_tokens = _tokenize(query)
+            scores = self.bm25.get_scores(q_tokens)
             ranked_idx = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
             ranked_docs = [self.documents[i] for i in ranked_idx if scores[i] > 0]
+
+            # BM25Okapi yields <=0 IDF when corpus has <=3 chunks and a token matches all of them
+            if not ranked_docs and len(self.documents) <= 3 and q_tokens:
+                q_set = set(q_tokens)
+                ranked_docs = [
+                    d for d in self.documents
+                    if q_set.intersection(_tokenize(d.page_content))
+                ]
 
             if department:
                 # Always department-scoped when a department is given, even if that
@@ -144,11 +153,12 @@ class HybridRetriever:
     results are handed to the LLM as context.
     """
 
-    def __init__(self, vector_store, bm25_index: BM25Index, candidate_k: int = 15, rerank_model: str = RERANK_MODEL):
+    def __init__(self, vector_store, bm25_index: BM25Index, candidate_k: int = 15, rerank_model: str = RERANK_MODEL, live_website=None):
         self.vector_store = vector_store
         self.bm25_index = bm25_index
         self.candidate_k = candidate_k
         self.rerank_model = rerank_model
+        self.live_website = live_website
         self._cross_encoder = None
 
     def _get_cross_encoder(self):
@@ -173,16 +183,25 @@ class HybridRetriever:
     @staticmethod
     def _doc_key(doc: Document):
         m = doc.metadata
+        if m.get("source_type") == "live_web":
+            return ("live_web", m.get("source_url"), m.get("chunk_id"))
         return (m.get("source"), m.get("page"), m.get("chunk_id"))
 
-    def _fuse(self, vector_docs: List[Document], bm25_docs: List[Document]) -> List[Document]:
-        """Reciprocal Rank Fusion of the two ranked result lists."""
+    def _fuse(self, vector_docs: List[Document], bm25_docs: List[Document], live_docs: Optional[List[Document]] = None) -> List[Document]:
+        """Reciprocal Rank Fusion across vector, BM25, and live website result lists."""
         scores = {}
         docs_by_key = {}
 
-        for rank, doc in enumerate(vector_docs):
+        for rank, doc in enumerate(live_docs or []):
             key = self._doc_key(doc)
             docs_by_key[key] = doc
+            # Live website content receives priority weighting over older static PDFs
+            weight = 1.6 if doc.metadata.get("verified_live", True) else 1.1
+            scores[key] = scores.get(key, 0.0) + weight / (rank + 60)
+
+        for rank, doc in enumerate(vector_docs):
+            key = self._doc_key(doc)
+            docs_by_key.setdefault(key, doc)
             scores[key] = scores.get(key, 0.0) + 1.0 / (rank + 60)
 
         for rank, doc in enumerate(bm25_docs):
@@ -230,12 +249,24 @@ class HybridRetriever:
         t0 = time.perf_counter()
         vector_docs: List[Document] = []
         bm25_docs: List[Document] = []
+        live_docs: List[Document] = []
+
+        def _timed_live_search():
+            if not self.live_website or not getattr(self.live_website, "enabled", False):
+                return []
+            with profiler.stage("Live Website"):
+                try:
+                    docs_live, _ = self.live_website.retrieve_live_documents(
+                        query, department=department, max_urls=3, max_chunks=max(k, 4)
+                    )
+                    return docs_live
+                except Exception as e:
+                    logger.warning(f"Live website retrieval failed, falling back to local RAG: {e}")
+                    return []
+
+        future_live = _retrieval_executor.submit(_timed_live_search) if (self.live_website and getattr(self.live_website, "enabled", False)) else None
+
         if use_vector and use_bm25:
-            # Parallel Execution — both channels are independent read-only
-            # lookups against separate indexes, run concurrently instead of
-            # paying their latency sequentially. Each timed stage is entered
-            # INSIDE its own worker thread so "BM25"/"ChromaDB" reflect that
-            # channel's own duration even though they overlap in wall time.
             def _timed_vector_search():
                 with profiler.stage("ChromaDB"):
                     return self.vector_store.similarity_search(query, k=effective_candidate_k, department=department)
@@ -256,12 +287,17 @@ class HybridRetriever:
             with profiler.stage("BM25"):
                 bm25_docs = self.bm25_index.search(query, k=effective_candidate_k, department=department)
             profiler.skip("ChromaDB")
+
+        if future_live is not None:
+            live_docs = future_live.result()
         t1 = time.perf_counter()
 
         with profiler.stage("RRF"):
-            candidates = self._fuse(vector_docs, bm25_docs)[: max(effective_candidate_k, k)]
+            candidates = self._fuse(vector_docs, bm25_docs, live_docs=live_docs)[: max(effective_candidate_k, k)]
         t2 = time.perf_counter()
         channel_label = "vector+bm25" if (use_vector and use_bm25) else ("vector" if use_vector else "bm25")
+        if live_docs:
+            channel_label += "+live_web"
         if not candidates:
             logger.info(
                 f"[timing] retrieve: channels={channel_label} search={1000*(t1-t0):.0f}ms "
@@ -279,7 +315,7 @@ class HybridRetriever:
                 f"fuse={1000*(t2-t1):.0f}ms rerank=skipped(simple-intent) query='{query[:60]}'"
             )
             profiler.skip("Cross Encoder")
-            return candidates[:k]
+            return self._ensure_source_diversity(candidates[:k], candidates, live_docs, k)
 
         try:
             with profiler.stage("Cross Encoder"):
@@ -292,7 +328,32 @@ class HybridRetriever:
                 f"[timing] retrieve: channels={channel_label} search={1000*(t1-t0):.0f}ms "
                 f"fuse={1000*(t2-t1):.0f}ms rerank={1000*(t3-t2):.0f}ms query='{query[:60]}'"
             )
-            return [doc for doc, _ in reranked[:k]]
+            reranked_docs = [doc for doc, _ in reranked]
+            return self._ensure_source_diversity(reranked_docs[:k], reranked_docs, live_docs, k)
         except Exception as e:
             logger.warning(f"Re-ranking failed, falling back to fused order: {e}")
-            return candidates[:k]
+            return self._ensure_source_diversity(candidates[:k], candidates, live_docs, k)
+
+    @staticmethod
+    def _ensure_source_diversity(
+        selected: List[Document],
+        ranked_pool: List[Document],
+        live_docs: List[Document],
+        k: int,
+    ) -> List[Document]:
+        """Preserve both live web and local PDF representation when k >= 2 and both channels matched."""
+        if k < 2 or not selected:
+            return selected
+        has_live = any(d.metadata.get("source_type") == "live_web" for d in selected)
+        has_pdf = any(d.metadata.get("source_type", "pdf") != "live_web" for d in selected)
+
+        if not has_live and live_docs:
+            selected = [live_docs[0]] + selected[: k - 1]
+            has_pdf = any(d.metadata.get("source_type", "pdf") != "live_web" for d in selected)
+
+        if not has_pdf:
+            top_pdf = next((d for d in ranked_pool if d.metadata.get("source_type", "pdf") != "live_web"), None)
+            if top_pdf is not None:
+                selected = selected[: k - 1] + [top_pdf]
+
+        return selected

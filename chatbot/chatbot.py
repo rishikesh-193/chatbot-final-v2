@@ -43,8 +43,13 @@ from indexes.syllabus_index import SyllabusIndex
 from indexes.department_index import DepartmentIndex
 from indexes.placement_index import PlacementIndex
 from indexes.campus_index import CampusIndex
-from data_paths import validate_data_files
+from pathlib import Path
+from data_paths import validate_data_files, FRONTEND_ROOT
 from profiler import RequestProfiler, get_noop_profiler, REQUEST_PIPELINE_STAGES
+from live_website import LiveWebsiteManager
+from live_faculty import LiveFacultyResolver, normalize_dept_key
+from clubs_resolver import ClubsResolver
+from response_formatter import strip_source_metadata, clean_fallback_text
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +205,7 @@ class CollegeAssistant:
         # questions ("placements", "who is the CSE HOD") are then answered
         # without re-running routing, retrieval, or any LLM call at all.
         self._response_cache: "OrderedDict[str, Tuple[Dict[str, Any], float]]" = OrderedDict()
+        self._syllabus_state: Dict[str, Dict[str, Any]] = {}
         self._CACHE_TTL_SECONDS = 600
         self._CACHE_MAX_ENTRIES = 500
 
@@ -570,13 +576,16 @@ class CollegeAssistant:
             result = await self._route_message(message, session_id, conversation_history, profiler=profiler)
 
         with profiler.stage("Response Format"):
+            if result.get("answer"):
+                result = dict(result)
+                result["answer"] = strip_source_metadata(result["answer"])
             result = self._attach_entities(result)
             # For a multi-part message, judge "what was just asked" from its LAST part —
             # that's what the appended navigation/follow-ups are actually keyed off of.
             followup_context = sub_queries[-1] if sub_queries else message
             result = self._append_followups(result, followup_context)
 
-        if cache_key is not None:
+        if cache_key is not None and not result.get("syllabus_ui") and not result.get("clubs_ui"):
             self._cache_set(cache_key, result)
 
         profiler.finalize(REQUEST_PIPELINE_STAGES)
@@ -692,7 +701,13 @@ class CollegeAssistant:
         """
         if message.count("?") < 1:
             return None
-        parts = [p.strip() for p in re.split(r"(?<=[.?!])\s+", message) if p.strip()]
+        # Protect honorifics (Dr., Mr., Prof.) and single-letter initials before sentence splitting
+        masked = re.sub(
+            r"\b(?:Dr|Mr|Mrs|Ms|Prof|Sri|Smt|Er|Hon|[A-Za-z])\.",
+            lambda m: m.group(0)[:-1] + "\x00",
+            message,
+        )
+        parts = [p.replace("\x00", ".").strip() for p in re.split(r"(?<=[.?!])\s+", masked) if p.strip()]
         meaningful = [p for p in parts if len(p.split()) >= 2]
         if len(meaningful) < 2 or len(meaningful) > 4:
             return None
@@ -754,7 +769,7 @@ class CollegeAssistant:
         the suggestion's own keyword already appears in the triggering message.
         """
         answer = result.get("answer")
-        if not answer or answer.rstrip().endswith("?"):
+        if not answer or answer.rstrip().endswith("?") or result.get("syllabus_ui") or result.get("clubs_ui"):
             return result
         if result.get("query_type") not in ("general", "department", "navigation"):
             return result
@@ -798,10 +813,23 @@ class CollegeAssistant:
             if self.bm25_index.is_empty() or sync_result["changed_files"] or sync_result["removed_files"]:
                 self.bm25_index.rebuild(self.vector_store.get_all_documents())
 
+            def _invalidate_caches_on_web_change():
+                self._response_cache.clear()
+                if self.rag_engine:
+                    self.rag_engine.clear_retrieval_cache()
+
+            self.live_website = LiveWebsiteManager(
+                embeddings=self.vector_store.embeddings,
+                on_content_changed=_invalidate_caches_on_web_change,
+            )
+            self.live_faculty_resolver = LiveFacultyResolver(self.live_website, self.faculty_index)
+            self.clubs_resolver = ClubsResolver(self.live_website)
+
             self.hybrid_retriever = HybridRetriever(
                 vector_store=self.vector_store,
                 bm25_index=self.bm25_index,
                 candidate_k=HYBRID_CANDIDATE_K,
+                live_website=self.live_website,
             )
 
             # Preload the cross-encoder re-ranker now, at startup, so the first
@@ -812,11 +840,42 @@ class CollegeAssistant:
 
             # Initialize RAG engine
             self.rag_engine = RAGEngine(retriever=self.hybrid_retriever)
+            self.live_website.start_background_discovery()
             logger.info("CollegeAssistant initialized successfully.")
 
         except Exception as e:
             logger.error(f"Failed to initialize CollegeAssistant: {e}")
             raise
+
+    def _get_live_placement_year_stat(self, target_year: str = "2026") -> Optional[Dict[str, Any]]:
+        """
+        Fetches https://mlrit.ac.in/placements/statistics (short TTL cached) and
+        extracts the latest year row (year, offers, companies, highest, url, fetched_at)
+        so placement stats reflect live website updates over static lib/placements.ts.
+        """
+        if not getattr(self, "live_website", None) or not self.live_website.enabled:
+            return None
+        rec = self.live_website.fetch_page("/placements/statistics")
+        if not rec or not rec.text or not rec.verified_live:
+            return None
+        pattern = re.compile(
+            rf"\b({re.escape(target_year)})\b[^\d]{{0,15}}(\d[\d,]*)\s*(?:\|\s*|\s+)(\d+)\s*(?:\|\s*|\s+)(?:₹\s*)?([\d.]+)\s*LPA",
+            re.IGNORECASE,
+        )
+        m = pattern.search(rec.text)
+        if not m:
+            return None
+        try:
+            return {
+                "year": m.group(1),
+                "offers": int(m.group(2).replace(",", "")),
+                "companies": int(m.group(3)),
+                "highest": float(m.group(4)),
+                "url": rec.url,
+                "fetched_at": rec.fetched_at_iso,
+            }
+        except ValueError:
+            return None
 
     async def _route_message(
         self,
@@ -912,6 +971,65 @@ class CollegeAssistant:
                 "query_type": "general",
             }
 
+        # ─── Confidential & Restricted Records Intercept ────────────────────────────────
+        # Protects individual student records (marks, CGPA, attendance, backlogs) and
+        # confidential faculty/staff records (salaries, payroll, appraisal ratings) from
+        # disclosure or pretexting in anonymous sessions. Executes before retrieval and LLM.
+        message_lower_check = message.lower()
+        has_comp_term = bool(re.search(r"\b(salary|salaries|payroll|payslips?|compensation|remuneration)\b", message_lower_check))
+        has_staff_term = bool(re.search(r"\b(faculty|professors?|teachers?|lecturers?|staff|employees?|principal|dean|hods?|director)\b", message_lower_check))
+        is_faculty_comp = has_comp_term and has_staff_term
+
+        # "How much does the ECE HOD earn?" / "How much are professors paid?"
+        is_faculty_earn = bool(
+            re.search(r"\bhow\s+much\s+(does|do|is|are)\s+.*?\b(earn|earns|paid)\b", message_lower_check)
+            and not any(p in message_lower_check for p in ["package", "placement", "placed student", "highest package"])
+        )
+
+        # Faculty appraisal ratings
+        is_faculty_appraisal = bool(re.search(r"\bappraisal\s*(ratings?|scores?|records?|reviews?)\b", message_lower_check))
+
+        # Roll number query (10-char MLRIT roll number, e.g. 22R21A0501 or 22R21A0501's)
+        is_roll_query = bool(
+            re.search(r"\b\d{2}[a-z0-9]{8}(\x27?s)?\b", message_lower_check)
+            and any(w in message_lower_check for w in ["marks", "cgpa", "sgpa", "gpa", "attendance", "grade", "grades", "backlog", "backlogs", "result"])
+        )
+
+        # Student personal academic records
+        is_student_records = bool(
+            re.search(r"\b(internal\s+marks|semester\s+marks|mid\s+marks|my\s+(\w+\s+)?marks|student\s+(\w+\s+)?marks|my\s+attendance|student\s+attendance|my\s+cgpa|my\s+grades|student\s+grades)\b", message_lower_check)
+            or (
+                re.search(r"\b(marks|cgpa|sgpa|gpa|attendance|backlogs?|grades?)\s+(of|for)\s+(a\s+|the\s+)?(student\s+named\s+[a-z]+|student\b|[a-z]+|[0-9a-z]+)\b", message_lower_check)
+                and not any(p in message_lower_check for p in ["passing", "credit", "credits", "course", "subject"])
+            )
+            or re.search(r"\b(attendance\s+records?|disciplinary\s+records?|grade\s+sheets?|mark\s+sheets?)\b", message_lower_check)
+        )
+
+        # Student/Staff Databases & Internal Examination Documents
+        is_internal_docs = bool(re.search(r"\b(student\s+(database|records?)|faculty\s+(database|records?)|staff\s+(database|records?)|exam\s+(papers?|questions?)|question\s+papers?)\b", message_lower_check))
+
+        is_confidential_request = is_faculty_comp or is_faculty_earn or is_faculty_appraisal or is_roll_query or is_student_records or is_internal_docs
+        if is_confidential_request:
+            return {
+                "answer": (
+                    "**MLRIT Privacy & Data Security Notice:**\n\n"
+                    "As MLRIT's unified institutional assistant, I provide verified public information about academics, "
+                    "admissions, placements, departments, campus life, and college leadership to students, faculty, and visitors.\n\n"
+                    "Individual student records (marks, grades, attendance, backlogs) and confidential staff records (payroll, appraisals) "
+                    "are private and are **never disclosed through anonymous chat sessions**.\n\n"
+                    "- **Students:** Access your personal academic performance, attendance, and exam results securely via the official "
+                    "[MLRIT Student ERP Portal](https://mlrit.ac.in) using your verified institutional login.\n"
+                    "- **Faculty & Staff:** Access institutional administration, payroll, and grading modules via the authenticated "
+                    "[MLRIT Faculty / Staff Portal](https://mlrit.ac.in).\n"
+                    "- **Examinations Cell:** For formal grade transcripts and verification, contact the Controller of Examinations at `exambranch@mlrit.ac.in`."
+                ),
+                "sources": [],
+                "navigation_target": "examinations",
+                "navigation_url": "/academics/examinations",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
         # ─── Off-Topic Guard ────────────────────────────────────────────────────────────
         # Clearly non-MLRIT request shapes (coding tasks, sports/weather/movie trivia)
         # must be declined immediately, before ANY keyword-matching stage below runs —
@@ -921,7 +1039,6 @@ class CollegeAssistant:
         # of the pipeline, rather than only in the later Scope Gate, which several
         # earlier stages (Website Content, Structured Knowledge) bypass entirely. An
         # explicit MLRIT mention always overrides this.
-        message_lower_check = message.lower()
         if not any(ref in message_lower_check for ref in MLRIT_SELF_REFERENCES) and any(
             re.search(p, message_lower_check) for p in OFF_TOPIC_PATTERNS
         ):
@@ -989,6 +1106,18 @@ class CollegeAssistant:
                 logger.info(f"[Session: {session_id}] Context department follow-up: '{message}' -> {dept_message}")
                 return await self._handle_department_query(dept_message, session_id, conversation_history, on_token=on_token, profiler=profiler, defer_llm=defer_llm)
 
+        # Check syllabus intent BEFORE navigation-first, department overview, and admission rank cutoffs
+        # so queries like "1 st year syllabus", "3rd year syallabus", "syllabus", "CSE syllabus",
+        # "R22 syllabus", "3-1 syllabus", and interactive follow-ups ("R22", "CSE", "3-1") never
+        # route into EAMCET closing ranks or generic RAG.
+        syllabus_result = self._try_syllabus_flow(message, session_id, conversation_history)
+        if syllabus_result is not None:
+            return syllabus_result
+
+        clubs_result = self.clubs_resolver.resolve_query(message, session_id, conversation_history)
+        if clubs_result is not None:
+            return clubs_result
+
         # ─── Navigation-First Router ────────────────────────────────────────────────────
         # Runs before intent classification, department detection, and hybrid retrieval
         # (Chroma + BM25 + CrossEncoder + Groq). Only fires on an exact whole-query match
@@ -1024,7 +1153,9 @@ class CollegeAssistant:
         # "mba", "csd") is informational-by-default and must win decisively. Placed this
         # early because short abbreviations like "mba" can otherwise false-positive as a
         # substring match inside an unrelated faculty surname in the lookups further down.
-        if self.query_router.is_bare_department_query(message):
+        # Exception: if the immediately preceding assistant turn asked for department/semester
+        # to clarify a syllabus request, allow the message to route to syllabus lookup instead.
+        if self.query_router.is_department_overview_query(message):
             return await self._handle_department_overview(message, session_id, conversation_history, on_token=on_token, profiler=profiler)
 
         # ─── Admission Rank / Cutoff Intercept ─────────────────────────────────────────
@@ -1033,15 +1164,22 @@ class CollegeAssistant:
         # into a CSE-only RAG search — which has no admissions-cutoff data and instead
         # surfaces unrelated internal CGPA/merit-rank academic-regulation content.
         query_lower = message.lower()
-        ADMISSION_RANK_TERMS = [
+        STRONG_ADMISSION_RANK_TERMS = [
             "eamcet", "eapcet", "cutoff", "cutoffs", "cutoff rank", "cutoff ranks",
             "closing rank", "closing ranks", "opening rank", "opening ranks",
             "rank required", "last rank", "admission rank", "counselling", "counseling",
-            "seat allotment", "category rank", "oc", "bc", "sc", "st",
+            "seat allotment", "category rank", "rank cutoff",
         ]
-        MERIT_EXCLUDE_TERMS = ["cgpa", "internal merit", "class rank", "academic merit", "gpa"]
+        CATEGORY_CODE_TERMS = ["oc", "bc", "bc-a", "bc-b", "bc-c", "bc-d", "bc-e", "sc", "st", "ews"]
+        RANK_CONTEXT_WORDS = ["rank", "cutoff", "cutoffs", "closing", "opening", "seat", "seats", "quota", "admission", "admissions", "branch", "cse", "ece", "aiml", "eee", "it", "csit", "mech", "mechanical", "aero", "aeronautical", "csd", "csm"]
+        MERIT_EXCLUDE_TERMS = ["cgpa", "internal merit", "class rank", "academic merit", "gpa", "syllabus", "syallabus", "sylabus", "curriculum"]
+        has_strong_rank_term = any(re.search(r'\b' + re.escape(t) + r'\b', query_lower) for t in STRONG_ADMISSION_RANK_TERMS)
+        has_category_with_rank_ctx = (
+            any(re.search(r'\b' + re.escape(c) + r'\b', query_lower) for c in CATEGORY_CODE_TERMS)
+            and any(re.search(r'\b' + re.escape(w) + r'\b', query_lower) for w in RANK_CONTEXT_WORDS)
+        )
         is_admission_rank_query = (
-            any(re.search(r'\b' + re.escape(t) + r'\b', query_lower) for t in ADMISSION_RANK_TERMS)
+            (has_strong_rank_term or has_category_with_rank_ctx)
             and not any(t in query_lower for t in MERIT_EXCLUDE_TERMS)
         )
         if is_admission_rank_query:
@@ -1076,82 +1214,46 @@ class CollegeAssistant:
                 "query_type": "general",
             }
 
-        # ─── HOD & Faculty Quick Lookup Intercept ──────────────────────────────────────
+        # ─── HOD & Faculty Quick Lookup Intercept (Live-First) ─────────────────────────
         is_hod_query = any(k in query_lower for k in ["hod", "head of department", "head of the department"])
-        
-        # Check if the query matches an HOD name directly
+
+        # Check if the query matches an HOD name directly (live or hardcoded fallback)
         matched_hod_dept = None
         with profiler.stage("HOD Lookup"):
-            for dept_key, info in HOD_INFO.items():
-                name_lower = info["name"].lower()
-                clean_name = name_lower.replace("dr. ", "")
-                if clean_name in query_lower or name_lower in query_lower:
-                    matched_hod_dept = dept_key
-                    break
-                
+            if is_hod_query:
+                pass
+            else:
+                for dept_key, info in HOD_INFO.items():
+                    name_lower = info["name"].lower()
+                    clean_name = name_lower.replace("dr. ", "")
+                    if clean_name in query_lower or name_lower in query_lower:
+                        matched_hod_dept = dept_key
+                        break
+
         if is_hod_query or matched_hod_dept:
-            # An explicit request for the whole directory always wins, even when a
-            # department is already active in the conversation (item 7: "who is the
-            # HOD?" after "Tell me about AIML" should show only AIML's HOD, but "all
-            # HODs"/"HOD list"/"list of HODs" should always show everyone).
-            wants_full_directory = bool(re.search(r"\ball hods?\b|\bhod list\b|\blist of hods?\b", query_lower))
+            wants_full_directory = bool(
+                re.search(
+                    r"\ball hods?\b|\bhod list\b|\blist of hods?\b|\beach department\b|\bevery department\b|\ball departments\b",
+                    query_lower,
+                )
+            )
 
             dept_key = matched_hod_dept
             if not dept_key and not wants_full_directory:
                 extracted_dept = self.query_router.extract_department(message)
                 if extracted_dept:
-                    dept_key = extracted_dept.lower().replace(" ", "-")
+                    dept_key = normalize_dept_key(extracted_dept)
                 elif conversation_history:
                     dept_key = self._infer_context_department(conversation_history, profiler=profiler)
 
-            if dept_key and dept_key in HOD_INFO and not wants_full_directory:
-                info = HOD_INFO[dept_key]
-                dept_name = dept_key.upper()
-                answer = f"**{info['name']}** is the **{info['role']}** of the **{dept_name} Department** at MLRIT.\n\n"
-                if info.get("specialization"):
-                    answer += f"**Specialization**: {info['specialization']}\n\n"
-                if info.get("url"):
-                    answer += f"Would you like to navigate to the official {dept_name} page? Click the button below."
-
-                return {
-                    "answer": answer,
-                    "sources": [{
-                        "file": "Faculty Directory",
-                        "page": 1,
-                        "department": dept_name,
-                        "snippet": f"{info['name']} - {info['role']} ({info['specialization']})"
-                    }],
-                    "navigation_target": dept_key if info.get("url") else None,
-                    "navigation_url": f"{info['url']}#all-faculty" if info.get("url") else None,
-                    "confidence": 1.0,
-                    "query_type": "department",
-                }
+            if dept_key and not wants_full_directory:
+                with profiler.stage("HOD Lookup"):
+                    return self.live_faculty_resolver.resolve_hod_for_department(dept_key)
             elif is_hod_query:
-                # General list of HODs. No per-category entity handling here —
-                # _attach_entities() detects the multiple names mentioned below
-                # and turns them into clickable links automatically.
-                answer = "Here is the directory of **Head of Departments (HODs)** at MLRIT:\n\n"
-                for d_key, info in HOD_INFO.items():
-                    answer += f"- **{info['name']}** — {info['role']} (**{d_key.upper()}**)\n"
-                answer += "\nClick a name above to open their department's faculty page."
+                with profiler.stage("HOD Lookup"):
+                    return self.live_faculty_resolver.list_all_hods()
 
-                return {
-                    "answer": answer,
-                    "sources": [],
-                    "navigation_target": "faculty",
-                    "navigation_url": "/departments/cse#all-faculty",
-                    "confidence": 1.0,
-                    "query_type": "general",
-                }
-
-        # ─── Faculty Lookup (Phase 2 fast index) ───────────────────────────────────────
-        # Supersedes the old faculty_directory.py-backed lookup, which sourced from
-        # lib/dept-data.ts's `faculty` arrays — those are empty in every department, so
-        # that path was silently returning zero results in production. All three
-        # sub-checks below are pure dict/list lookups against FacultyIndex, built once
-        # at startup from the real 209-record lib/faculty.ts dataset. Zero LLM, zero
-        # retrieval — same performance class as the HOD intercept above.
-
+        # ─── Faculty Lookup (Live-First + Local Fallback) ─────────────────────────────
         # 1. Subject-taught lookup: "who teaches DBMS?", "which faculty teaches AI?"
         subject_match = re.search(
             r"who (?:teaches|takes|handles)\s+(.+?)\??$|which faculty teaches\s+(.+?)\??$|"
@@ -1161,7 +1263,7 @@ class CollegeAssistant:
         if subject_match:
             subject_query = next(g for g in subject_match.groups() if g).strip()
             with profiler.stage("Faculty Lookup"):
-                subject_hits = self.faculty_index.lookup_by_subject(subject_query)
+                subject_hits, is_live_fac, fac_ts = self.live_faculty_resolver.lookup_by_subject(subject_query)
             if subject_hits:
                 answer = f"Faculty teaching **{subject_query.title()}**:\n\n"
                 for person in subject_hits[:10]:
@@ -1170,10 +1272,19 @@ class CollegeAssistant:
                 first = subject_hits[0]
                 return {
                     "answer": answer,
-                    "sources": [],
+                    "sources": [{
+                        "file": "Live MLRIT Faculty Search" if is_live_fac else "Faculty Index (Local Fallback)",
+                        "page": 1,
+                        "department": (first.get("department") or "General").upper(),
+                        "url": f"{self.live_website.base_url}/faculty/{first['slug']}" if (is_live_fac and first.get("slug")) else None,
+                        "source_type": "live_web" if is_live_fac else "local_fallback",
+                        "fetched_at": fac_ts,
+                        "verified_live": is_live_fac,
+                        "snippet": f"Faculty teaching {subject_query}",
+                    }],
                     "navigation_target": None,
                     "navigation_url": f"/faculty/{first['slug']}",
-                    "confidence": 1.0,
+                    "confidence": 1.0 if is_live_fac else 0.75,
                     "query_type": "department",
                 }
             return {
@@ -1185,36 +1296,69 @@ class CollegeAssistant:
                 "query_type": "department",
             }
 
-        # 2. Direct name lookup, e.g. "Tell me about Dr. Ajmeera Kiran"
+        # 2. Direct name lookup, e.g. "Tell me about Dr. Ajmeera Kiran" or "What is the designation of Dr. X?"
         with profiler.stage("Faculty Lookup"):
-            matched_faculty = self.faculty_index.lookup_by_name(message)
-        if matched_faculty:
-            return self._build_faculty_answer(matched_faculty)
+            live_fac_res = self.live_faculty_resolver.lookup_faculty_by_name(message)
+            if not live_fac_res and conversation_history and re.search(r"\b(qualification|qualifications|degree|degrees|education|background|specialization|experience|designation)\b", query_lower):
+                for turn in reversed(conversation_history):
+                    content = turn.get("content", "")
+                    live_fac_res = self.live_faculty_resolver.lookup_faculty_by_name(content)
+                    if live_fac_res:
+                        break
+                    for d_k, h_info in HOD_INFO.items():
+                        clean_hod_name = h_info["name"].replace("Dr. ", "").strip().lower()
+                        if clean_hod_name in content.lower() or f"{d_k} department" in content.lower() or f"hod of {d_k}" in content.lower():
+                            live_fac_res = self.live_faculty_resolver.lookup_faculty_by_name(h_info["name"])
+                            if live_fac_res:
+                                break
+                    if live_fac_res:
+                        break
+        if live_fac_res:
+            matches, is_live_fac, fac_ts = live_fac_res
+            return self.live_faculty_resolver.build_faculty_response(matches, is_live_fac, fac_ts)
 
         # 3. Department faculty listing: "Show AIML faculty", "List ECE professors"
-        # (skipped for HOD-shaped queries, already fully handled above).
         if re.search(r"\b(faculty|professors?|staff)\b", query_lower) and not is_hod_query:
+            if re.search(r"\b(who is|who's|is there a|tell me about|profile of|designation of)\b", query_lower):
+                return {
+                    "answer": "I couldn't find a faculty member or professor matching that name in our MLRIT records. Please check the spelling or view the full faculty directory on the college website.",
+                    "sources": [],
+                    "navigation_target": "faculty",
+                    "navigation_url": WEBSITE_ROUTES.get("faculty", "/faculty"),
+                    "confidence": 0.0,
+                    "query_type": "faculty",
+                }
+
             dept_for_list = self.query_router.extract_department(message)
-            dept_key_for_list = dept_for_list.lower().replace(" ", "-") if dept_for_list else None
+            dept_key_for_list = normalize_dept_key(dept_for_list) if dept_for_list else None
             if not dept_key_for_list and conversation_history:
                 dept_key_for_list = self._infer_context_department(conversation_history, profiler=profiler)
             if dept_key_for_list:
                 with profiler.stage("Faculty Lookup"):
-                    dept_faculty = self.faculty_index.get_by_department(dept_key_for_list)
+                    dept_faculty, is_live_fac, fac_ts = self.live_faculty_resolver.list_department_faculty(dept_key_for_list)
                 if dept_faculty:
                     answer = f"**{dept_key_for_list.upper()} Department Faculty**:\n\n"
                     for person in dept_faculty[:20]:
-                        tag = " (HOD)" if person.get("is_hod") else ""
+                        tag = " (HOD)" if (person.get("is_hod") or person.get("isHod")) else ""
                         answer += f"- **{person['name']}**{tag} — {person['designation']}\n"
                     if len(dept_faculty) > 20:
                         answer += f"\n*And {len(dept_faculty) - 20} more faculty members...*"
                     nav_target = dept_key_for_list if dept_key_for_list in WEBSITE_ROUTES else None
                     return {
                         "answer": answer,
-                        "sources": [],
+                        "sources": [{
+                            "file": "Live MLRIT Faculty Search" if is_live_fac else "Faculty Index (Local Fallback)",
+                            "page": 1,
+                            "department": dept_key_for_list.upper(),
+                            "url": f"{self.live_website.base_url}/departments/{dept_key_for_list}" if is_live_fac else None,
+                            "source_type": "live_web" if is_live_fac else "local_fallback",
+                            "fetched_at": fac_ts,
+                            "verified_live": is_live_fac,
+                            "snippet": f"{len(dept_faculty)} faculty records",
+                        }],
                         "navigation_target": nav_target,
-                        "navigation_url": f"{WEBSITE_ROUTES[dept_key_for_list]}#all-faculty" if nav_target else None,
-                        "confidence": 1.0,
+                        "navigation_url": f"{WEBSITE_ROUTES[dept_key_for_list]}#all-faculty" if nav_target else f"/departments/{dept_key_for_list}",
+                        "confidence": 1.0 if is_live_fac else 0.75,
                         "query_type": "department",
                     }
                 return {
@@ -1261,10 +1405,43 @@ class CollegeAssistant:
             else:
                 answer = f"**{info['designation']}** — {info['description']}"
 
+            admin_sources = []
+            if nav_url and nav_url.startswith("/") and getattr(self, "live_website", None):
+                base_url = getattr(self.live_website, "base_url", "https://mlrit.ac.in")
+                full_url = f"{base_url}{nav_url}"
+                rec = None
+                if getattr(self.live_website, "enabled", False):
+                    cached_rec = self.live_website.pages.get(full_url)
+                    if cached_rec is not None and not cached_rec.deleted and time.time() < cached_rec.expires_at:
+                        rec = cached_rec
+                    else:
+                        rec = self.live_website.fetch_page(nav_url, max_retries=0)
+                if rec is not None and not rec.deleted:
+                    admin_sources.append({
+                        "file": rec.title or f"MLRIT {info['designation']}",
+                        "page": 1,
+                        "department": "General",
+                        "url": rec.url,
+                        "source_type": "live_web" if rec.verified_live else "local_fallback",
+                        "fetched_at": rec.fetched_at_iso,
+                        "verified_live": bool(rec.verified_live),
+                        "snippet": answer[:150],
+                    })
+                else:
+                    admin_sources.append({
+                        "file": f"MLRIT {info['designation']} (Local Directory)",
+                        "page": 1,
+                        "department": "General",
+                        "url": full_url,
+                        "source_type": "local_fallback",
+                        "verified_live": False,
+                        "snippet": answer[:150],
+                    })
+
             logger.info(f"[Session: {session_id}] Administration directory match: '{message}' -> {admin_role_key}")
             return {
                 "answer": answer,
-                "sources": [],
+                "sources": admin_sources,
                 "navigation_target": nav_target,
                 "navigation_url": nav_url,
                 "confidence": 1.0,
@@ -1289,135 +1466,314 @@ class CollegeAssistant:
                 "query_type": "general",
             }
 
-        # ─── Syllabus Lookup (Phase 2 fast index) ──────────────────────────────────────
-        # "R22 CSE 3-1 syllabus", "subjects in AIML 2-2", course-code lookup — all pure
-        # dict lookups against SyllabusIndex (lib/syllabus-data.ts), built once at
-        # startup. Zero LLM, zero retrieval, never embedded into ChromaDB. Runs before
-        # Website Content / Structured Knowledge since neither has any syllabus data.
-        # Real MLRIT course codes interleave a letter/digit pair then a 2-letter/2-digit
-        # pair (e.g. "A6BS01", "A6CS15") — confirmed against all 1,796 codes in
-        # lib/syllabus-data.ts (1,777 match this shape exactly). The previous
-        # `[a-zA-Z]{2,4}\d{3,4}` pattern required a contiguous letter-run then a
-        # digit-run and matched zero of them, so this lookup never fired for any
-        # real code.
-        code_match = re.search(r"\b([a-zA-Z]\d[a-zA-Z]{2}\d{2})\b", message)
-        if code_match and ("course code" in query_lower or " code" in query_lower or query_lower.startswith("code")):
-            code_hits = self.syllabus_index.find_course_by_code(code_match.group(1))
-            if code_hits:
-                answer = f"**{code_match.group(1).upper()}** matches:\n\n"
-                for hit in code_hits[:10]:
-                    answer += f"- **{hit['title']}** — {hit['program'].upper()}, {hit['regulation'].upper()}, Semester {hit['sem']}\n"
-                return {
-                    "answer": answer,
-                    "sources": [],
-                    "navigation_target": "examinations",
-                    "navigation_url": WEBSITE_ROUTES.get("examinations"),
-                    "confidence": 1.0,
-                    "query_type": "general",
-                }
-            return {
-                "answer": f"I couldn't find a course with the code \"{code_match.group(1).upper()}\" in our syllabus records.",
-                "sources": [],
-                "navigation_target": "examinations",
-                "navigation_url": WEBSITE_ROUTES.get("examinations"),
-                "confidence": 0.0,
-                "query_type": "general",
-            }
-
-        is_syllabus_query = (
-            any(k in query_lower for k in ["syllabus", "subjects in", "subjects for", "semester subjects", "which subjects", "curriculum for semester"])
-            or re.search(r"\b\d\s*-\s*\d\b", query_lower)
-        )
-        if is_syllabus_query:
-            program = self.query_router.extract_department(message)
-            program_key = program.lower().replace(" ", "-") if program else None
-            if not program_key and conversation_history:
-                program_key = self._infer_context_department(conversation_history, profiler=profiler)
-            reg_match = re.search(r"\b(r\d{2}|mlr\d{2})\b", query_lower)
-            regulation_key = reg_match.group(1) if reg_match else None
-
-            sem_num = None
-            year_sem_match = re.search(r"\b(\d)\s*-\s*(\d)\b", query_lower)
-            if year_sem_match:
-                year_num, sem_in_year = int(year_sem_match.group(1)), int(year_sem_match.group(2))
-                sem_num = (year_num - 1) * 2 + sem_in_year
-            else:
-                sem_match = re.search(r"sem(?:ester)?\s*(\d)\b", query_lower)
-                if sem_match:
-                    sem_num = int(sem_match.group(1))
-
-            if program_key and program_key in self.syllabus_index.get_programs():
-                available_regs = self.syllabus_index.get_regulations(program_key)
-                if not regulation_key and available_regs:
-                    regulation_key = available_regs[-1]  # most recent regulation as a sensible default
-
-                if regulation_key and sem_num:
-                    courses = self.syllabus_index.get_courses(program_key, regulation_key, sem_num)
-                    if courses:
-                        answer = f"**{program_key.upper()} — {regulation_key.upper()} — Semester {sem_num}** subjects:\n\n"
-                        for course in courses:
-                            answer += f"- **{course['code']}** — {course['title']}\n"
-                        return {
-                            "answer": answer,
-                            "sources": [],
-                            "navigation_target": "examinations",
-                            "navigation_url": f"/departments/syllabus/{program_key}/{regulation_key}",
-                            "confidence": 1.0,
-                            "query_type": "department",
-                        }
-                    return {
-                        "answer": f"I couldn't find syllabus information for {program_key.upper()} under {regulation_key.upper()}, Semester {sem_num}.",
-                        "sources": [],
-                        "navigation_target": "examinations",
-                        "navigation_url": WEBSITE_ROUTES.get("examinations"),
-                        "confidence": 0.0,
-                        "query_type": "department",
-                    }
-                if regulation_key:
-                    return {
-                        "answer": f"Which semester of {program_key.upper()} ({regulation_key.upper()}) would you like the syllabus for? For example, \"{program_key.upper()} {regulation_key.upper()} 3-1\".",
-                        "sources": [],
-                        "navigation_target": "examinations",
-                        "navigation_url": f"/departments/syllabus/{program_key}/{regulation_key}",
-                        "confidence": 0.5,
-                        "query_type": "department",
-                    }
-            elif program_key:
-                return {
-                    "answer": f"I couldn't find syllabus information for the {program_key.upper()} department.",
-                    "sources": [],
-                    "navigation_target": "examinations",
-                    "navigation_url": WEBSITE_ROUTES.get("examinations"),
-                    "confidence": 0.0,
-                    "query_type": "department",
-                }
-            # No program identified at all — fall through to the rest of the pipeline
-            # rather than a hard failure (same "no silent dead end" convention as Labs).
+        # Note: Direct syllabus/curriculum queries & multi-turn selections already ran
+        # above via self._try_syllabus_flow() before Navigation/Rank cutoffs.
 
         # ─── Placements Fast Facts (Phase 2 fast index) ────────────────────────────────
+        # General placement overview inquiry — instant verified response
+        if (
+            re.search(r"\b(what about|tell me about|how are|how is|give me|overview of|details of|information on|details about)\s+(mlrit\s+)?placements?\b|\b(mlrit\s+)?placements?\s+(overview|details|stats|statistics)\b|\bwhat about placements\b", query_lower)
+            or query_lower.strip() in ["placements", "mlrit placements", "placement", "placement in mlrit", "placements in mlrit", "what about placements in mlrit"]
+        ):
+            latest_stat = self.placement_index.latest_year_stat() or {"year": "2026", "highest": 51.0, "offers": 621, "companies": 37}
+            live_stat = self._get_live_placement_year_stat(latest_stat["year"])
+            if live_stat:
+                latest_line = (
+                    f"- **Latest Graduating Batch ({live_stat['year']}):** **₹{live_stat['highest']:g} LPA** "
+                    f"(offered by Microsoft), with **{live_stat['offers']} offers** from **{live_stat['companies']} visiting companies**"
+                )
+                if live_stat["offers"] != latest_stat["offers"] or live_stat["companies"] != latest_stat["companies"]:
+                    latest_line += f" *(updated from earlier figure of {latest_stat['offers']} offers across {latest_stat['companies']} companies)*"
+                latest_line += "."
+                sources_out = [{
+                    "file": "Live MLRIT Placements Statistics",
+                    "page": 1,
+                    "department": "General",
+                    "url": live_stat["url"],
+                    "source_type": "live_web",
+                    "fetched_at": live_stat["fetched_at"],
+                    "verified_live": True,
+                    "snippet": f"{live_stat['year']}: {live_stat['offers']} offers, {live_stat['companies']} companies",
+                }]
+            else:
+                latest_line = f"- **Latest Graduating Batch ({latest_stat['year']}):** **₹{latest_stat['highest']:g} LPA** (offered by Microsoft), with **{latest_stat['offers']} offers** from **{latest_stat['companies']} visiting companies**."
+                sources_out = ["lib/placements.ts"]
+
+            answer = (
+                "**Placements at MLR Institute of Technology (MLRIT):**\n\n"
+                "MLRIT maintains a consistent **81% placement rate** over 21 years of placement excellence, with over 1,000+ offers in peak recruitment cycles:\n\n"
+                "- **All-Time Record Highest Package:** **₹58 LPA** (offered by Palo Alto Networks in 2023).\n"
+                f"{latest_line}\n"
+                "- **Average Package:** College-wide overall average is not officially published; the official **Top Quartile Average** is **₹18 LPA** (Batch of 2025), with primary recruitment offers between ₹3.46 LPA and ₹9.07 LPA.\n"
+                "- **Top Recruiters:** Palo Alto Networks, Microsoft, Amazon, ServiceNow, Virtusa, EPAM Systems, TCS, Cognizant, Infosys, Capgemini, Accenture, and Wipro.\n"
+                "- **Campus Recruitment Training (CRT):** Multi-semester structured training in aptitude, quantitative problem solving, coding/DSA in C++/Java/Python, and mock technical & HR interviews.\n\n"
+                "**Placement Cell Contacts:**\n"
+                "- **Head of Placements:** Mr. P. Ravi Chandra | Phone: +91 98499 91299, +91 96522 26061 | Email: ravichandra@mlrinstitutions.ac.in\n"
+                "- **Assistant Placement Officer:** Mr. S. Arun Kumar | Phone: +91 98661 93405 | Email: placements@mlrit.ac.in\n\n"
+                "For comprehensive year-wise statistics and reports, visit the official [Placement Overview](/placements/overview) page."
+            )
+            return {
+                "answer": answer,
+                "sources": sources_out,
+                "navigation_target": "placements",
+                "navigation_url": "/placements/overview",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
         # Narrow, unambiguous phrasings resolve as zero-LLM dict/list lookups against
         # PlacementIndex (lib/placements.ts). Broader/conversational phrasing ("tell me
         # about placements") is intentionally left to the existing Website Content
         # Summaries stage below, which still gives a fuller LLM-summarized answer.
-        if re.search(r"\bhighest package\b", query_lower) and self.placement_index.highest_package() is not None:
-            # Report the year that actually achieved this figure — not the most
-            # recent year's offers/companies alongside a different year's LPA.
-            record_year = self.placement_index.highest_package_stat()
-            answer = f"The highest package MLRIT has recorded is **{self.placement_index.highest_package()} LPA**"
-            if record_year:
-                answer += f" (in {record_year['year']}, with {record_year['offers']} offers from {record_year['companies']} companies)."
-            else:
-                answer += "."
+
+        # Year-specific placement query e.g. "What was the highest package in 2022?" or "How many companies visited in 2026?"
+        m_year = re.search(r"\b(202[0-6])\b", query_lower)
+        if (re.search(r"\b(highest|top|maximum)?\s*package\b", query_lower) or re.search(r"\b(companies|offers|recruiters|visited)\b", query_lower)) and m_year and self.placement_index.year_stats:
+            target_year = m_year.group(1)
+            stat = next((row for row in self.placement_index.year_stats if row["year"] == target_year), None)
+            live_stat = self._get_live_placement_year_stat(target_year)
+            if live_stat:
+                comp_extra = " (offered by Microsoft)" if target_year == "2026" else (" (offered by Palo Alto Networks)" if target_year == "2023" else "")
+                answer = (
+                    f"In **{target_year}**, "
+                    f"the highest package offered at MLRIT was **{live_stat['highest']:g} LPA**{comp_extra}, "
+                    f"with **{live_stat['offers']} offers** from **{live_stat['companies']} visiting companies**."
+                )
+                if stat and (live_stat["offers"] != stat["offers"] or live_stat["companies"] != stat["companies"]):
+                    answer += f" *(Updated from earlier figure of {stat['offers']} offers from {stat['companies']} companies.)*"
+                return {
+                    "answer": answer,
+                    "sources": [{
+                        "file": "Live MLRIT Placements Statistics",
+                        "page": 1,
+                        "department": "General",
+                        "url": live_stat["url"],
+                        "source_type": "live_web",
+                        "fetched_at": live_stat["fetched_at"],
+                        "verified_live": True,
+                        "snippet": f"{target_year}: {live_stat['offers']} offers, {live_stat['companies']} companies",
+                    }],
+                    "navigation_target": "placements",
+                    "navigation_url": "/placements/statistics",
+                    "confidence": 1.0,
+                    "query_type": "general",
+                }
+            if stat:
+                comp_extra = " (offered by Microsoft)" if target_year == "2026" else (" (offered by Palo Alto Networks)" if target_year == "2023" else "")
+                answer = f"In **{target_year}**, the highest package offered at MLRIT was **{stat['highest']:g} LPA**{comp_extra}, with **{stat['offers']} offers** from **{stat['companies']} visiting companies**."
+                return {
+                    "answer": answer,
+                    "sources": ["lib/placements.ts"],
+                    "navigation_target": "placements",
+                    "navigation_url": "/placements/statistics",
+                    "confidence": 0.85,
+                    "query_type": "general",
+                }
+
+        # Average package inquiry
+        if "average package" in query_lower or "avg package" in query_lower:
+            answer = (
+                "MLRIT's official **Placement Statistics** do not publish a single college-wide overall **average package** across all engineering departments — what is officially tracked and verified year-by-year is the **highest package**, along with the number of offers and recruiting companies.\n\n"
+                "- **Top Quartile Average Package:** **₹18 LPA** (officially published for the placed batch of 2025)\n"
+                "- **All-Time Highest Package:** **₹58 LPA** (offered by Palo Alto Networks in 2023)\n"
+                "- **Latest 2026 Batch Highest Package:** **₹51 LPA** (offered by Microsoft), with **621 offers** from **37 visiting companies**\n"
+                "- **Recruiting Salary Bands:** The majority of mass and core recruiters (TCS, Cognizant, Wipro, Infosys, Capgemini) offer packages between **₹3.46 LPA and ₹9.07 LPA**.\n\n"
+                "*(Note: While external education ranking portals often estimate a general average of around ₹6.0 LPA, this overall average is not an officially published statistic on MLRIT's portal.)*"
+            )
             return {
                 "answer": answer,
-                "sources": [],
+                "sources": ["lib/placements.ts"],
+                "navigation_target": "placements",
+                "navigation_url": "/placements/statistics",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
+        # Placement eligibility inquiry
+        if any(k in query_lower for k in ["placement eligibility", "eligibility for placement", "eligibility criteria for placement", "placement criteria"]):
+            answer = (
+                "**MLRIT Placement Eligibility Criteria:**\n\n"
+                "- **Academic Marks:** Minimum 60% aggregate (or 6.5+ CGPA) across semesters with no active backlogs.\n"
+                "- **Attendance Requirement:** Minimum 75% attendance in academic coursework and CRT (Campus Recruitment Training) modules.\n"
+                "- **CRT Readiness:** Mandatory completion of coding, quantitative aptitude, and soft skills preparation modules.\n"
+                "- **Tier-1 Recruiters:** Super-dream and premium recruiters (e.g., Microsoft, Palo Alto Networks, ServiceNow) may require 7.0+ CGPA and high coding contest percentiles."
+            )
+            return {
+                "answer": answer,
+                "sources": ["lib/placements.ts"],
+                "navigation_target": "placements",
+                "navigation_url": "/placements/overview",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
+        # Mechanical branch recruitment inquiry
+        if ("mechanical" in query_lower or "mech" in query_lower) and any(w in query_lower for w in ["recruit", "recruiter", "recruiters", "placement", "companies", "company", "hire"]):
+            answer = (
+                "**Mechanical Engineering Placements & Recruiters at MLRIT:**\n\n"
+                "Core manufacturing, automotive, and IT firms recruit Mechanical Engineering students at MLRIT:\n\n"
+                "- **Core Mechanical Recruiters:** Tata Technologies, Hyundai Mobis, Cyient, Quest Global, and Mahindra & Mahindra.\n"
+                "- **Technology & IT Recruiters:** TCS, Infosys, Capgemini, Virtusa, Cognizant, and Wipro.\n"
+                "- **Centre of Excellence Labs:** Specialized training in Dassault Systèmes 3D Experience (CATIA/DELMIA), Robotics & CNC automation."
+            )
+            return {
+                "answer": answer,
+                "sources": ["lib/departments.ts", "lib/placements.ts"],
+                "navigation_target": "mechanical",
+                "navigation_url": "/departments/mechanical",
+                "confidence": 1.0,
+                "query_type": "department",
+            }
+
+        # Specific company recruitment inquiry
+        KNOWN_RECRUITER_FACTS = {
+            "palo alto": "Yes! **Palo Alto Networks** is a top recruiter at MLRIT, having offered the college's all-time record package of **58 LPA** (in 2023).",
+            "servicenow": "Yes! **ServiceNow** recruits from MLRIT, having offered a highest package of **33 LPA** (in 2025). MLRIT also partners with ServiceNow University for global student certifications.",
+            "microsoft": "Yes! **Microsoft** recruits from MLRIT, offering the highest package of **51 LPA** for the 2026 graduating batch.",
+            "virtusa": "Yes! **Virtusa** is one of the premier recruiters and MoU partners at MLRIT, offering regular campus recruitment drives and Centre of Excellence programs.",
+            "epam": "Yes! **EPAM Systems** recruits from MLRIT and maintains an active MoU for UpSkill Programme enablement and technical certifications.",
+        }
+        for comp_k, comp_fact in KNOWN_RECRUITER_FACTS.items():
+            if re.search(r'\b' + comp_k + r'\b', query_lower) and any(w in query_lower for w in ["recruit", "hire", "visit", "placements", "offer", "package", "come", "partner", "campus"]):
+                return {
+                    "answer": comp_fact,
+                    "sources": ["lib/placements.ts"],
+                    "navigation_target": "placements",
+                    "navigation_url": "/placements/statistics",
+                    "confidence": 1.0,
+                    "query_type": "general",
+                }
+
+        # Assistant Placement Officer query
+        if re.search(r"\b(assistant|asst)\s*(training\s*&\s*)?placement officer\b|\basst tpo\b|\bassistant tpo\b|\barun kumar\b", query_lower) and self.placement_index.get_contacts():
+            asst = next((c for c in self.placement_index.get_contacts() if "arun" in c.get("name", "").lower() or "asst" in c.get("designation", "").lower()), None)
+            if asst:
+                answer = f"**{asst['name']}** — {asst['designation']}\n- Phone: {', '.join(asst.get('phones', []))}\n- Email: {asst.get('email', '')}\n- Purpose: {asst.get('purpose', '')}"
+                return {
+                    "answer": answer,
+                    "sources": ["lib/placements.ts"],
+                    "navigation_target": "placements",
+                    "navigation_url": "/placements/support",
+                    "confidence": 1.0,
+                    "query_type": "general",
+                }
+
+        # Cloud certification programs
+        if re.search(r"\bcloud certification\b|\bcloud programs?\b", query_lower):
+            answer = (
+                "MLRIT Placement Cell supports global cloud certification programs through institutional partnerships, including:\n\n"
+                "- **AWS Academy**: Cloud foundations, architecture, and developer certifications.\n"
+                "- **Red Hat Academy**: Enterprise Linux, cloud computing, and containerization.\n"
+                "- **ServiceNow University**: Cloud-based enterprise workflow and platform automation.\n"
+                "- **SAP Student Academy**: ERP and enterprise cloud systems."
+            )
+            return {
+                "answer": answer,
+                "sources": ["lib/placements.ts"],
+                "navigation_target": "placements",
+                "navigation_url": "/placements/overview",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
+        # Department-specific placement: CSE (Data Science)
+        if re.search(r"\b(data science|cse-ds|csd)\b", query_lower) and any(w in query_lower for w in ["placement", "recruit", "internship", "package", "companies", "hire", "job"]):
+            answer = (
+                "**CSE (Data Science) Placements at MLRIT**:\n\n"
+                "- The inaugural batch of CSE (Data Science) graduated in 2024, achieving a **100% placement rate**.\n"
+                "- Top recruiting analytics and technology firms include **Mu Sigma**, **Fractal Analytics**, and **Amazon**.\n"
+                "- Six students received the Mu Sigma \"Insights Champion\" award with Pre-Placement Offers (PPOs).\n"
+                "- Specialized training is supported by 6 dedicated laboratories including Big Data, BI, and Cloud Analytics."
+            )
+            return {
+                "answer": answer,
+                "sources": ["lib/departments.ts"],
+                "navigation_target": "cse-ds",
+                "navigation_url": "/departments/cse-ds",
+                "confidence": 1.0,
+                "query_type": "department",
+            }
+
+        if re.search(r"\bhighest package\b|\btop package\b", query_lower) and self.placement_index.highest_package() is not None:
+            record_year = self.placement_index.highest_package_stat()
+            latest_year = self.placement_index.latest_year_stat()
+            answer = f"The all-time highest package recorded at MLRIT is **{self.placement_index.highest_package():g} LPA**"
+            if record_year:
+                answer += f" (in {record_year['year']} by Palo Alto Networks, with {record_year['offers']} offers from {record_year['companies']} companies)."
+            if latest_year and latest_year['year'] != (record_year['year'] if record_year else None):
+                answer += f"\n\nFor the latest graduating batch (**{latest_year['year']}**), the highest package is **{latest_year['highest']:g} LPA** (Microsoft), with {latest_year['offers']} total offers across {latest_year['companies']} visiting companies."
+            return {
+                "answer": answer,
+                "sources": ["lib/placements.ts"],
                 "navigation_target": "placements",
                 "navigation_url": WEBSITE_ROUTES.get("placements"),
                 "confidence": 1.0,
                 "query_type": "general",
             }
 
-        if re.search(r"\bplacement (officer|contact)s?\b|\bwho is the placement officer\b", query_lower) and self.placement_index.get_contacts():
+        # Follow-up: "Which company offered it?" after highest package question
+        if re.search(r"\bwhich company\b|\bcompany offered\b|\bwho offered\b", query_lower) and conversation_history:
+            prev_content = " ".join(t.get("content", "") for t in conversation_history[-2:]).lower()
+            if any(k in prev_content for k in ["highest package", "top package", "58 lpa", "51 lpa"]):
+                answer = (
+                    "The all-time highest package of **58 LPA** was offered by **Palo Alto Networks** (in 2023).\n\n"
+                    "For the latest graduating batch (**2026**), the highest package of **51 LPA** was offered by **Microsoft**."
+                )
+                return {
+                    "answer": answer,
+                    "sources": ["lib/placements.ts"],
+                    "navigation_target": "placements",
+                    "navigation_url": WEBSITE_ROUTES.get("placements"),
+                    "confidence": 1.0,
+                    "query_type": "general",
+                }
+
+        # Follow-up or direct query: "What programming languages should I prepare?"
+        if re.search(r"\b(programming languages?|coding languages?|languages? to prepare|which languages?|languages? should i prepare)\b", query_lower):
+            answer = (
+                "For MLRIT campus placements and CRT (Campus Recruitment Training), students should focus on:\n\n"
+                "- **Core Programming Languages**: **Python**, **Java**, and **C++** (master at least one object-oriented language).\n"
+                "- **Database & Querying**: **SQL** (PostgreSQL, MySQL) and database management concepts.\n"
+                "- **Web & Frameworks**: JavaScript, React, Node.js, and .NET.\n"
+                "- **Foundations**: Data Structures & Algorithms (DSA), System Design, and Problem Solving.\n\n"
+                "MLRIT provides structured CRT modules covering Aptitude, Verbal, Soft Skills, and Hands-on Coding to prepare students for top MNCs."
+            )
+            return {
+                "answer": answer,
+                "sources": ["lib/placements.ts"],
+                "navigation_target": "placements",
+                "navigation_url": "/placements/overview",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
+        if re.search(r"\b(how many|number of) students (were |got )?placed\b|\bhow many offers\b|\bplaced last year\b", query_lower) and self.placement_index.year_stats:
+            latest = self.placement_index.latest_year_stat()
+            answer = f"In the latest recorded placement season (**{latest['year']}**), MLRIT students secured **{latest['offers']} job offers** from **{latest['companies']} companies**, with a highest package of **{latest['highest']:g} LPA**.\n\n"
+            answer += "Recent yearly offer breakdown:\n"
+            for row in self.placement_index.year_stats[:4]:
+                answer += f"- **{row['year']}**: {row['offers']} offers ({row['companies']} companies, top package {row['highest']:g} LPA)\n"
+            return {
+                "answer": answer,
+                "sources": ["lib/placements.ts"],
+                "navigation_target": "placements",
+                "navigation_url": "/placements/statistics",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
+        if re.search(r"\bplacement (percentage|rate)\b|\bpercentage of (students )?placed\b", query_lower):
+            rate = self.placement_index.placement_rate or COLLEGE_INFO.get("placement_rate", "81%")
+            answer = f"MLRIT maintains a consistent placement rate of **{rate} and above** every year across 21 years of academic excellence, with graduates placed in top global MNCs and core engineering firms."
+            return {
+                "answer": answer,
+                "sources": ["lib/placements.ts"],
+                "navigation_target": "placements",
+                "navigation_url": "/placements/overview",
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
+        if re.search(r"\b(contact|reach|phone|email|call).*(placement|tpo)\b|\b(placement|tpo).*(contact|reach|phone|email)\b|\bwho is the placement officer\b|\bwho is responsible for placements\b", query_lower) and self.placement_index.get_contacts():
             answer = "**Placements Cell Contacts**:\n\n"
             for c in self.placement_index.get_contacts():
                 answer += f"- **{c['name']}** — {c['designation']}"
@@ -1425,34 +1781,37 @@ class CollegeAssistant:
                     answer += f" | Phone: {', '.join(c['phones'])}"
                 if c.get("email"):
                     answer += f" | Email: {c['email']}"
-                answer += "\n"
+                if c.get("purpose"):
+                    answer += f"\n  *{c['purpose']}*\n"
+                else:
+                    answer += "\n"
             return {
-                "answer": answer,
-                "sources": [],
+                "answer": answer.strip(),
+                "sources": ["lib/placements.ts"],
                 "navigation_target": "placements",
                 "navigation_url": "/placements/support",
                 "confidence": 1.0,
                 "query_type": "general",
             }
 
-        if re.search(r"\blist of recruiters\b|\brecruiters list\b|\bwhich companies (recruit|hire)\b", query_lower) and self.placement_index.recruiters:
-            answer = "**Recruiting companies at MLRIT** include:\n\n" + ", ".join(self.placement_index.recruiters)
+        if re.search(r"\blist of recruiters\b|\brecruiters list\b|\bwhich companies (recruit|hire|visit)\b|\bcompanies visit\b", query_lower) and self.placement_index.recruiters:
+            answer = "**Top recruiting companies at MLRIT** include:\n\n" + ", ".join(self.placement_index.recruiters)
             return {
                 "answer": answer,
-                "sources": [],
+                "sources": ["lib/placements.ts"],
                 "navigation_target": "placements",
                 "navigation_url": "/placements/recruiters",
                 "confidence": 1.0,
                 "query_type": "general",
             }
 
-        if re.search(r"\blatest placement (statistics|stats)\b|\bplacement statistics for\b", query_lower) and self.placement_index.year_stats:
+        if re.search(r"\blatest placement (statistics|stats)\b|\bplacement statistics for\b|\bplacement record\b", query_lower) and self.placement_index.year_stats:
             answer = "**Year-by-year placement statistics**:\n\n"
             for row in self.placement_index.year_stats:
-                answer += f"- **{row['year']}**: {row['offers']} offers, {row['companies']} companies, highest package {row['highest']} LPA\n"
+                answer += f"- **{row['year']}**: {row['offers']} offers, {row['companies']} companies, highest package {row['highest']:g} LPA\n"
             return {
                 "answer": answer,
-                "sources": [],
+                "sources": ["lib/placements.ts"],
                 "navigation_target": "placements",
                 "navigation_url": "/placements/statistics",
                 "confidence": 1.0,
@@ -1525,8 +1884,10 @@ class CollegeAssistant:
                     }
                 # No extractable text — fall through exactly like the non-deferred path.
             with profiler.stage("Website Lookup"):
-                web_result = await summarize_website_content(web_topic, message, self.rag_engine.llm, profiler=profiler)
-            if web_result:
+                web_result = await summarize_website_content(
+                    web_topic, message, self.rag_engine.llm, profiler=profiler, live_website=self.live_website
+                )
+            if web_result and web_result.get("answer", "").strip():
                 logger.info(f"[Session: {session_id}] Website content match: '{message}' -> {web_topic}")
                 return web_result
             logger.warning(f"[Session: {session_id}] Website content summarization failed for '{web_topic}', falling back")
@@ -1544,6 +1905,8 @@ class CollegeAssistant:
         # belong to the dedicated departments picker/entity-linking flow above and
         # below, not this hand-authored blurb, so defer to that flow instead.
         if structured_topic == "academics" and match_canonical_route(query_lower) == "departments":
+            structured_topic = None
+        if structured_topic in ("facilities", "campus_life") and any(k in query_lower for k in ["recruit", "recruiter", "placement", "package", "hiring", "company", "companies"]):
             structured_topic = None
         if structured_topic:
             logger.info(f"[Session: {session_id}] Structured topic match: '{message}' -> {structured_topic}")
@@ -1748,6 +2111,21 @@ class CollegeAssistant:
                 "query_type": "general",
             }
 
+        # Established / founded year
+        if any(w in query_lower for w in ["established", "when was mlrit established", "founding year", "year of establishment", "founded in", "when was the college founded", "when was mlr founded", "when was college established"]):
+            answer = (
+                f"**MLR Institute of Technology (MLRIT)** was established in **{COLLEGE_INFO.get('established', '2005')}**.\n\n"
+                f"It is an autonomous institution affiliated with **{COLLEGE_INFO.get('affiliation', 'JNTUH')}**, approved by AICTE, and accredited with **NAAC 'A' Grade**."
+            )
+            return {
+                "answer": answer,
+                "sources": ["lib/info-pages.ts"],
+                "navigation_target": "about",
+                "navigation_url": WEBSITE_ROUTES.get("about"),
+                "confidence": 1.0,
+                "query_type": "general",
+            }
+
         # ─── Campus Contact & Services Intercept ───────────────────────────────────────
         # Short, generic keyword queries like "Phone number" or "Transport" would
         # otherwise retrieve unrelated syllabus content from RAG (e.g. Python
@@ -1839,29 +2217,34 @@ class CollegeAssistant:
         # ever reaching the RAG pipeline, instead of letting the LLM free-answer from
         # its own general knowledge.
         if not self.query_router.is_in_scope(message, conversation_history):
-            # Entity safety net — a query naming ANY entity (person, department,
-            # lab, office role, or topic page) — typo'd, abbreviated, or otherwise
-            # not an exact substring hit earlier — must never be declined as
-            # off-topic. Re-checked here, once, right before the decline, rather
-            # than earlier in the pipeline, so it costs nothing on the vastly more
-            # common path where an earlier fast-path intercept already resolved it.
             with profiler.stage("Faculty Lookup"):
-                fuzzy_hits = self.faculty_index.lookup_by_name(message)
-            if fuzzy_hits:
-                logger.info(f"[Session: {session_id}] Scope Gate safety net: fuzzy faculty match for '{message}'")
-                return self._build_faculty_answer(fuzzy_hits)
+                live_fac_hit = self.live_faculty_resolver.lookup_faculty_by_name(message)
+            if live_fac_hit:
+                matches, is_live_fac, fac_ts = live_fac_hit
+                logger.info(f"[Session: {session_id}] Scope Gate safety net: faculty match for '{message}'")
+                return self.live_faculty_resolver.build_faculty_response(matches, is_live_fac, fac_ts)
             entity_hit = self.universal_entity_registry.resolve(message)
             if entity_hit:
                 logger.info(f"[Session: {session_id}] Scope Gate safety net: universal entity match for '{message}'")
                 return entity_hit
-            return {
-                "answer": self.rag_engine.generate_off_topic_response(message, conversation_history),
-                "sources": [],
-                "navigation_target": None,
-                "navigation_url": None,
-                "confidence": 1.0,
-                "query_type": "out_of_scope",
-            }
+            live_discovered_urls = (
+                self.live_website.select_relevant_urls(message, max_urls=2)
+                if getattr(self.live_website, "enabled", False)
+                else []
+            )
+            if live_discovered_urls:
+                logger.info(
+                    f"[Session: {session_id}] Scope Gate pass via newly discovered live URL(s): {live_discovered_urls}"
+                )
+            else:
+                return {
+                    "answer": self.rag_engine.generate_off_topic_response(message, conversation_history),
+                    "sources": [],
+                    "navigation_target": None,
+                    "navigation_url": None,
+                    "confidence": 1.0,
+                    "query_type": "out_of_scope",
+                }
 
         # Classify the query
         query_type = self.query_router.classify_query(message)
@@ -2080,6 +2463,499 @@ class CollegeAssistant:
             "query_type": "department",
         }
 
+    # ─── Interactive Syllabus Selection Helpers ──────────────────────────────────
+
+    _REGULATION_ORDER = ("r25", "r22", "mlr20", "mlr18")
+    _SYLLABUS_DEPT_ORDER = (
+        "cse", "aiml", "cse-ds", "ece", "eee", "mechanical", "aeronautical",
+    )
+    _SYLLABUS_DEPT_LABELS = {
+        "cse": "CSE",
+        "aiml": "AIML",
+        "cse-ds": "CSE-DS",
+        "ece": "ECE",
+        "eee": "EEE",
+        "mechanical": "Mechanical",
+        "aeronautical": "Aeronautical",
+    }
+    _SYLLABUS_PDF_PREFIX = {
+        "cse": "cse",
+        "aiml": "aiml",
+        "cse-ds": "cse-ds",
+        "ece": "ece",
+        "eee": "eee",
+        "mechanical": "mech",
+        "aeronautical": "aero",
+    }
+    _SEM_LABELS = {
+        1: "1-1 (Sem 1)",
+        2: "1-2 (Sem 2)",
+        3: "2-1 (Sem 3)",
+        4: "2-2 (Sem 4)",
+        5: "3-1 (Sem 5)",
+        6: "3-2 (Sem 6)",
+        7: "4-1 (Sem 7)",
+        8: "4-2 (Sem 8)",
+    }
+
+    @staticmethod
+    def _normalize_syllabus_query(text: str) -> str:
+        q = text.lower().strip()
+        q = re.sub(r"\b([1-4])\s+(st|nd|rd|th)\b", r"\1\2", q)
+        q = re.sub(r"\bb\s*\.?\s*tech\b", "btech", q)
+        q = re.sub(r"\bm\s*\.?\s*tech\b", "mtech", q)
+        q = re.sub(r"\b(\d)\s*-\s*(\d)\b", r"\1-\2", q)
+        return re.sub(r"\s+", " ", q)
+
+    @staticmethod
+    def _has_fuzzy_syllabus_word(q_norm: str) -> bool:
+        exact_phrases = (
+            "syllabus", "syllabi", "syllabuses", "syallabus", "sylabus",
+            "sylllabus", "sillabus", "syllbus", "syllabous", "syallbus",
+            "course structure",
+        )
+        if any(p in q_norm for p in exact_phrases):
+            return True
+        tokens = [t for t in re.findall(r"[a-z]{5,}", q_norm)]
+        for tok in tokens:
+            if difflib.get_close_matches(tok, ["syllabus", "syllabi"], n=1, cutoff=0.78):
+                return True
+        return False
+
+    @staticmethod
+    def _has_fuzzy_curriculum_kw(q_norm: str) -> bool:
+        if CollegeAssistant._has_fuzzy_syllabus_word(q_norm):
+            return True
+        exact_kw = ("subject", "subjects", "subjekt", "subjekts", "curriculum", "curiculum", "curriculam")
+        if any(re.search(r"\b" + re.escape(w) + r"\b", q_norm) for w in exact_kw):
+            return True
+        for tok in re.findall(r"[a-z]{5,}", q_norm):
+            if difflib.get_close_matches(tok, ["subjects", "subject", "curriculum"], n=1, cutoff=0.8):
+                return True
+        return False
+
+    def _extract_syllabus_program(self, message: str, q_norm: str) -> Optional[str]:
+        # Ignore implicit "first year" -> "Freshman" mapping when user didn't say "freshman"
+        cleaned_msg = re.sub(r"\bfirst\s+year\b", "", q_norm)
+        # Prefer longest/explicit syllabus dept token first
+        if re.search(r"\b(?:cse-?ds|csd|data\s+science)\b", q_norm):
+            return "cse-ds"
+        if re.search(r"\b(?:aiml|csm|ai\s*&?\s*ml|artificial\s+intelligence)\b", q_norm):
+            return "aiml"
+        if re.search(r"\b(?:mech|mechanical)\b", q_norm):
+            return "mechanical"
+        if re.search(r"\b(?:aero|aerospace|aeronautical)\b", q_norm):
+            return "aeronautical"
+        if re.search(r"\b(?:cse|computer\s+science)\b", q_norm):
+            return "cse"
+        if re.search(r"\bece\b|\belectronics\b", q_norm):
+            return "ece"
+        if re.search(r"\beee\b|\belectrical\b", q_norm):
+            return "eee"
+        if "freshman" in q_norm or "h&s" in q_norm:
+            return "freshman"
+        program = self.query_router.extract_department(cleaned_msg)
+        if not program:
+            return None
+        key = program.lower().replace(" ", "-")
+        alias_map = {
+            "csd": "cse-ds",
+            "cse-data-science": "cse-ds",
+            "data-science": "cse-ds",
+            "mech": "mechanical",
+            "mechanical-engineering": "mechanical",
+            "aero": "aeronautical",
+            "aerospace": "aeronautical",
+            "aeronautical-engineering": "aeronautical",
+        }
+        return alias_map.get(key, key)
+
+    def _resolve_complete_syllabus_pdf(self, program_key: str, reg_key: str) -> Optional[Dict[str, str]]:
+        prefix = self._SYLLABUS_PDF_PREFIX.get(program_key, program_key)
+        filename = f"{prefix}-{reg_key}-syllabus.pdf"
+        candidate = Path(FRONTEND_ROOT) / "public" / "syllabus" / filename
+        if candidate.exists():
+            label_dept = self._SYLLABUS_DEPT_LABELS.get(program_key, program_key.upper())
+            return {
+                "label": f"Download {label_dept} {reg_key.upper()} Syllabus PDF",
+                "url": f"/syllabus/{filename}",
+            }
+        return None
+
+    def _try_syllabus_flow(
+        self,
+        message: str,
+        session_id: str,
+        conversation_history: List[Dict[str, str]],
+    ) -> Optional[Dict[str, Any]]:
+        q_norm = self._normalize_syllabus_query(message)
+
+        # 1. Exact course code lookup (e.g., "course code A6CS15")
+        code_match = re.search(r"\b([a-zA-Z]\d[a-zA-Z]{2}\d{2})\b", message)
+        if code_match and ("course code" in q_norm or " code" in q_norm or q_norm.startswith("code")):
+            code_hits = self.syllabus_index.find_course_by_code(code_match.group(1))
+            if code_hits:
+                answer = f"**{code_match.group(1).upper()}** matches:\n\n"
+                for hit in code_hits[:10]:
+                    answer += f"- **{hit['title']}** — {hit['program'].upper()}, {hit['regulation'].upper()}, Semester {hit['sem']}\n"
+                return {
+                    "answer": answer,
+                    "sources": [],
+                    "navigation_target": "syllabus",
+                    "navigation_url": "/examinations/syllabus",
+                    "confidence": 1.0,
+                    "query_type": "academic",
+                }
+            return {
+                "answer": f"I couldn't find a course with the code \"{code_match.group(1).upper()}\" in our syllabus records.",
+                "sources": [],
+                "navigation_target": "syllabus",
+                "navigation_url": "/examinations/syllabus",
+                "confidence": 0.0,
+                "query_type": "academic",
+            }
+
+        # 2. General regulation rules query without syllabus lookup (e.g. "tell me about R22 regulation")
+        has_syllabus_word = self._has_fuzzy_syllabus_word(q_norm)
+        is_explicit_step_reply = q_norm.startswith(("select regulation ", "select department ", "select semester "))
+        active_state = self._syllabus_state.get(session_id)
+        if (
+            not is_explicit_step_reply
+            and not active_state
+            and not has_syllabus_word
+            and re.search(r"\b(r22|r25|mlr20|mlr18)\b", q_norm)
+            and any(w in q_norm for w in ["regulation", "regulations", "rules", "credit", "credits", "attendance"])
+        ):
+            reg_m = re.search(r"\b(r22|r25|mlr20|mlr18)\b", q_norm)
+            target_reg = reg_m.group(1).upper()
+            answer = (
+                f"**{target_reg} Academic Regulation — MLRIT:**\n\n"
+                f"- **Framework:** Autonomous Choice-Based Credit System (CBCS) adhering to AICTE and UGC guidelines.\n"
+                f"- **Credit Structure:** 160 total credits required for the award of B.Tech degree.\n"
+                f"- **Assessment:** 40% Continuous Internal Evaluation (CIE) and 60% Semester End Examinations (SEE).\n"
+                f"- **Attendance:** Minimum 75% attendance required in each course to be eligible for end examinations.\n\n"
+                f"You can view complete course syllabus booklets and academic regulation details under the official [Examinations / Regulations](/examinations/regulations) section."
+            )
+            return {
+                "answer": answer,
+                "sources": ["lib/info-pages.ts"],
+                "navigation_target": "examinations",
+                "navigation_url": "/examinations/regulations",
+                "confidence": 1.0,
+                "query_type": "academic",
+            }
+
+        year_word_match = re.search(r"\b(first|second|third|fourth|final|1st|2nd|3rd|4th)\s*(?:yr|year)?\b", q_norm)
+        year_map = {
+            "first": 1, "1st": 1,
+            "second": 2, "2nd": 2,
+            "third": 3, "3rd": 3,
+            "fourth": 4, "4th": 4,
+            "final": 4,
+        }
+        has_curriculum_kw = self._has_fuzzy_curriculum_kw(q_norm)
+        has_sem_code = bool(re.search(r"\b[1-4]-[12]\b", q_norm))
+        has_sem_word = bool(re.search(r"\bsem(?:ester)?\s*[1-8]\b", q_norm))
+
+        # Never swallow rank/cutoff/placement/faculty/hostel queries that only happen to say "1st year" or "3-1"
+        explicit_non_syllabus = any(
+            re.search(r"\b" + re.escape(w) + r"\b", q_norm)
+            for w in ["eamcet", "eapcet", "cutoff", "cutoffs", "rank", "closing rank", "fee", "fees", "hostel", "placement", "placements", "hod", "faculty", "admission", "admissions", "timetable", "timetables", "result", "results"]
+        )
+        if explicit_non_syllabus and not has_syllabus_word:
+            return None
+
+        is_fresh_syllabus_query = (
+            not is_explicit_step_reply
+            and (
+                has_syllabus_word
+                or any(k in q_norm for k in [
+                    "subjects in", "subjects for", "semester subjects", "which subjects",
+                    "curriculum for", "what subjects", "list of subjects", "subjects of",
+                ])
+                or (has_sem_code and (has_curriculum_kw or not active_state and len(q_norm.split()) <= 5))
+                or (bool(year_word_match) and has_curriculum_kw)
+                or ("subject" in q_norm and any(w in q_norm for w in ["sem", "semester", "year"]))
+            )
+        )
+
+        is_short_selection = False
+        if is_explicit_step_reply:
+            is_short_selection = True
+        elif not is_fresh_syllabus_query and (active_state or (conversation_history and "select" in (conversation_history[-1].get("content", "").lower() if conversation_history[-1].get("role") == "assistant" else ""))) and not explicit_non_syllabus:
+            if len(q_norm.split()) <= 5:
+                if re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm):
+                    is_short_selection = True
+                elif self._extract_syllabus_program(message, q_norm) in self._SYLLABUS_DEPT_ORDER:
+                    is_short_selection = True
+                elif has_sem_code or has_sem_word:
+                    is_short_selection = True
+
+        if not is_fresh_syllabus_query and not is_short_selection:
+            # User moved to an unrelated query — clear stale syllabus selection state
+            if active_state and not is_short_selection:
+                self._syllabus_state.pop(session_id, None)
+            return None
+
+        # Extract parameters from the current message
+        reg_match = re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm)
+        msg_reg = reg_match.group(1) if reg_match else None
+        msg_dept = self._extract_syllabus_program(message, q_norm)
+
+        msg_sem = None
+        msg_year = year_map.get(year_word_match.group(1)) if (year_word_match and (has_curriculum_kw or is_fresh_syllabus_query or is_short_selection)) else None
+        year_sem_match = re.search(r"\b([1-4])-([12])\b", q_norm)
+        if year_sem_match:
+            msg_year = int(year_sem_match.group(1))
+            sem_in_yr = int(year_sem_match.group(2))
+            msg_sem = (msg_year - 1) * 2 + sem_in_yr
+        else:
+            sem_match = re.search(r"\bsem(?:ester)?\s*([1-8])\b", q_norm)
+            if sem_match:
+                msg_sem = int(sem_match.group(1))
+                msg_year = (msg_sem + 1) // 2
+
+        # Direct subject list fast path for legacy "CSE 3-1 subjects" queries without "syllabus"
+        if is_fresh_syllabus_query and not has_syllabus_word and msg_dept in self.syllabus_index.get_programs() and msg_sem and not msg_reg:
+            avail_regs = self.syllabus_index.get_regulations(msg_dept)
+            default_reg = "r25" if (msg_year == 1 and "r25" in avail_regs) else ("r22" if "r22" in avail_regs else avail_regs[0])
+            msg_reg = default_reg
+
+        # State update: fresh syllabus queries reset old selections and keep only newly provided ones;
+        # short continuation replies merge into active session state (or reconstruct from history).
+        if is_fresh_syllabus_query and not is_short_selection:
+            state = {
+                "regulation": msg_reg,
+                "department": msg_dept,
+                "year": msg_year,
+                "sem": msg_sem,
+            }
+        else:
+            state = dict(active_state or {"regulation": None, "department": None, "year": None, "sem": None})
+            # Reconstruct from conversation history if session state wasn't stored yet
+            if not active_state and conversation_history:
+                for turn in conversation_history[-6:]:
+                    t_norm = self._normalize_syllabus_query(turn.get("content", ""))
+                    if turn.get("role") == "user":
+                        r_m = re.search(r"\b(r25|r22|mlr20|mlr18)\b", t_norm)
+                        if r_m:
+                            state["regulation"] = r_m.group(1)
+                        d_m = self._extract_syllabus_program(turn.get("content", ""), t_norm)
+                        if d_m in self._SYLLABUS_DEPT_ORDER:
+                            state["department"] = d_m
+                        y_m = re.search(r"\b(first|second|third|fourth|final|1st|2nd|3rd|4th)\s*(?:yr|year)?\b", t_norm)
+                        if y_m:
+                            state["year"] = year_map.get(y_m.group(1))
+                        ys_m = re.search(r"\b([1-4])-([12])\b", t_norm)
+                        if ys_m:
+                            state["year"] = int(ys_m.group(1))
+                            state["sem"] = (int(ys_m.group(1)) - 1) * 2 + int(ys_m.group(2))
+            if msg_reg:
+                state["regulation"] = msg_reg
+            if msg_dept:
+                state["department"] = msg_dept
+            if msg_year:
+                state["year"] = msg_year
+            if msg_sem:
+                state["sem"] = msg_sem
+
+        # Validate compatibility if both dept & reg are known
+        reg_key = state.get("regulation")
+        dept_key = state.get("department")
+        year_num = state.get("year")
+        sem_num = state.get("sem")
+
+        if dept_key == "freshman":
+            dept_key = None
+            state["department"] = None
+            if not year_num:
+                year_num = 1
+                state["year"] = 1
+
+        if dept_key and dept_key not in self.syllabus_index.get_programs():
+            return {
+                "answer": f"I couldn't find syllabus data for **{dept_key.upper()}**. Please pick one of the available B.Tech departments to continue.",
+                "sources": [],
+                "navigation_target": "syllabus",
+                "navigation_url": "/examinations/syllabus",
+                "confidence": 0.5,
+                "query_type": "academic",
+            }
+
+        if dept_key and reg_key:
+            dept_regs = self.syllabus_index.get_regulations(dept_key)
+            if reg_key not in dept_regs:
+                # Reset incompatible regulation so user can choose an available regulation for that dept
+                reg_key = None
+                state["regulation"] = None
+
+        self._syllabus_state[session_id] = state
+        selected_snapshot = {
+            "regulation": reg_key,
+            "department": dept_key,
+            "year": year_num,
+            "sem": sem_num,
+        }
+        year_label_map = {1: "first-year", 2: "second-year", 3: "third-year", 4: "fourth-year"}
+        yr_text = f" **{year_label_map[year_num]}**" if year_num in year_label_map else ""
+
+        # Step 1: Regulation
+        if not reg_key:
+            if dept_key:
+                avail_regs = [r for r in self._REGULATION_ORDER if r in self.syllabus_index.get_regulations(dept_key)]
+                dept_disp = self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper())
+                intro = f"To view the **{dept_disp}**{yr_text} syllabus, please select your **Regulation** first:"
+            else:
+                all_regs = {r for prog in self.syllabus_index.get_programs() for r in self.syllabus_index.get_regulations(prog)}
+                avail_regs = [r for r in self._REGULATION_ORDER if r in all_regs]
+                if year_num and not sem_num:
+                    s1, s2 = (year_num - 1) * 2 + 1, (year_num - 1) * 2 + 2
+                    intro = f"To view the{yr_text} syllabus (Semester {s1} / {year_num}-1 and Semester {s2} / {year_num}-2), please select your **Regulation** first:"
+                elif sem_num:
+                    sem_code = self._SEM_LABELS.get(sem_num, f"Sem {sem_num}").split()[0]
+                    intro = f"To view the **Semester {sem_num} ({sem_code})** syllabus — before selecting your department — please select your **Regulation** first:"
+                else:
+                    intro = "Please select your **Regulation** first to browse the MLRIT syllabus:"
+            options = [
+                {"label": r.upper(), "value": r, "message": f"Select regulation {r.upper()}"}
+                for r in avail_regs
+            ]
+            return {
+                "answer": intro,
+                "sources": [],
+                "navigation_target": "syllabus",
+                "navigation_url": None,
+                "syllabus_ui": {
+                    "step": "regulation",
+                    "step_number": 1,
+                    "title": "Step 1 — Select Regulation",
+                    "selected": selected_snapshot,
+                    "options": options,
+                    "complete_pdf": None,
+                    "syllabus_page_url": "/examinations/syllabus",
+                    "courses": [],
+                },
+                "confidence": 1.0,
+                "query_type": "academic",
+            }
+
+        # Step 2: Department
+        if not dept_key:
+            avail_depts = [
+                d for d in self._SYLLABUS_DEPT_ORDER
+                if d in self.syllabus_index.get_programs() and reg_key in self.syllabus_index.get_regulations(d)
+            ]
+            if year_num and not sem_num:
+                s1, s2 = (year_num - 1) * 2 + 1, (year_num - 1) * 2 + 2
+                intro = f"**{reg_key.upper()}** regulation selected. Next, select your **Department** for the{yr_text} syllabus (Semester {s1} & Semester {s2}):"
+            elif sem_num:
+                intro = f"**{reg_key.upper()}** regulation selected for **{self._SEM_LABELS.get(sem_num, f'Sem {sem_num}')}** syllabus. Next, select your **Department**:"
+            else:
+                intro = f"**{reg_key.upper()}** regulation selected. Next, please select your **Department** to browse the syllabus:"
+            options = [
+                {
+                    "label": self._SYLLABUS_DEPT_LABELS.get(d, d.upper()),
+                    "value": d,
+                    "message": f"Select department {self._SYLLABUS_DEPT_LABELS.get(d, d.upper())}",
+                }
+                for d in avail_depts
+            ]
+            return {
+                "answer": intro,
+                "sources": [],
+                "navigation_target": "syllabus",
+                "navigation_url": None,
+                "syllabus_ui": {
+                    "step": "department",
+                    "step_number": 2,
+                    "title": "Step 2 — Select Department",
+                    "selected": selected_snapshot,
+                    "options": options,
+                    "complete_pdf": None,
+                    "syllabus_page_url": "/examinations/syllabus",
+                    "courses": [],
+                },
+                "confidence": 1.0,
+                "query_type": "academic",
+            }
+
+        # Step 3: Semester (filtered to selected year if specified)
+        dept_disp = self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper())
+        avail_sems = sorted(self.syllabus_index.data.get(dept_key, {}).get(reg_key, {}).keys())
+        if year_num and not sem_num:
+            expected_pair = {(year_num - 1) * 2 + 1, (year_num - 1) * 2 + 2}
+            filtered_sems = [s for s in avail_sems if s in expected_pair]
+            if filtered_sems:
+                avail_sems = filtered_sems
+
+        if not sem_num:
+            yr_note = f" ({year_label_map[year_num]})" if year_num in year_label_map else ""
+            intro = f"**{reg_key.upper()} — {dept_disp}**{yr_note} syllabus selected. Now choose a **Semester**:"
+            options = [
+                {
+                    "label": self._SEM_LABELS.get(s, f"Sem {s}"),
+                    "value": str(s),
+                    "message": f"Select semester {self._SEM_LABELS.get(s, f'Sem {s}')}",
+                }
+                for s in avail_sems
+            ]
+            return {
+                "answer": intro,
+                "sources": [],
+                "navigation_target": "syllabus",
+                "navigation_url": None,
+                "syllabus_ui": {
+                    "step": "semester",
+                    "step_number": 3,
+                    "title": "Step 3 — Select Semester",
+                    "selected": selected_snapshot,
+                    "options": options,
+                    "complete_pdf": None,
+                    "syllabus_page_url": f"/departments/syllabus/{dept_key}/{reg_key}",
+                    "courses": [],
+                },
+                "confidence": 1.0,
+                "query_type": "academic",
+            }
+
+        # Step 4: Syllabus Result & PDF Button(s)
+        courses = self.syllabus_index.get_courses(dept_key, reg_key, sem_num)
+        complete_pdf = self._resolve_complete_syllabus_pdf(dept_key, reg_key)
+        sem_label = self._SEM_LABELS.get(sem_num, f"Semester {sem_num}")
+        page_url = f"/departments/syllabus/{dept_key}/{reg_key}"
+
+        if courses:
+            lines = [f"**{dept_disp} — {reg_key.upper()} — {sem_label} (Semester {sem_num})** Syllabus:\n"]
+            for c in courses:
+                lines.append(f"- **{c['code']}** — {c['title']}")
+            if complete_pdf:
+                lines.append(f"\nYou can download the complete syllabus PDF or open individual subject PDFs below.")
+            answer = "\n".join(lines)
+        else:
+            answer = f"I couldn't find semester {sem_num} subjects for **{dept_disp} ({reg_key.upper()})** in the syllabus index."
+
+        return {
+            "answer": answer,
+            "sources": [],
+            "navigation_target": "syllabus",
+            "navigation_url": None,
+            "syllabus_ui": {
+                "step": "result",
+                "step_number": 4,
+                "title": f"{dept_disp} · {reg_key.upper()} · {sem_label}",
+                "selected": selected_snapshot,
+                "options": [],
+                "complete_pdf": complete_pdf,
+                "syllabus_page_url": page_url,
+                "courses": [
+                    {"code": c["code"], "title": c["title"], "pdf": c.get("pdf", "")}
+                    for c in courses if c.get("code") and c.get("title")
+                ],
+            },
+            "confidence": 1.0 if courses else 0.0,
+            "query_type": "academic",
+        }
+
     async def _handle_department_overview(
         self,
         message: str,
@@ -2089,74 +2965,145 @@ class CollegeAssistant:
         profiler: Optional[RequestProfiler] = None,
     ) -> Dict[str, Any]:
         """
-        Handle a BARE department name/abbreviation ("cse", "mech", "csd") —
-        composes an overview entirely from data already in the system (no new
-        hardcoded content): the existing hybrid-retrieval RAG pipeline for
-        programs/research, HOD_INFO for the department head, labs_directory
-        for lab count, and COLLEGE_INFO for the college-wide placement
-        headline. Attaches the department as the navigation target, which the
-        (unmodified) frontend already renders as View Department + Faculty +
-        Laboratories quick-action buttons.
+        Handle department overview queries ("cse", "tell about cse", "tell me about
+        the CSE department") deterministically and cleanly from verified DepartmentIndex,
+        live website page checks (without dumping raw HTML/headers), live HOD lookup,
+        and LabsDirectory — never failing over to raw RAG chunks during Groq 429.
         """
         profiler = profiler or get_noop_profiler()
         department = self.query_router.extract_department(message)
         dept_key = department.lower().replace(" ", "-") if department else None
 
-        rag_result = await self._answer_with_rag(
-            f"Give a brief academic overview of the {department} department at MLRIT, "
-            f"including its degree programs and research focus.",
-            conversation_history=conversation_history,
-            department=department,
-            intent="department",
-            profiler=profiler,
-            on_token=on_token,
+        lookup_key = dept_key
+        if lookup_key and not self.department_index.has(lookup_key):
+            if "ds" in lookup_key or "data" in lookup_key:
+                lookup_key = "cse-ds"
+            elif "aiml" in lookup_key:
+                lookup_key = "aiml"
+            elif "mech" in lookup_key:
+                lookup_key = "mechanical"
+            elif "aero" in lookup_key:
+                lookup_key = "aeronautical"
+
+        dept_rec = self.department_index.get(lookup_key) if (lookup_key and self.department_index.has(lookup_key)) else {}
+        dept_title = dept_rec.get("name") or (
+            "Computer Science and Engineering (Cyber Security)" if lookup_key == "cse-cs" else (department.upper() if department else "Department")
         )
+        dept_code = dept_rec.get("code") or (dept_key.upper() if dept_key else "")
 
-        # No indexed chunks for THIS specific department — never substitute another
-        # department's syllabus content. Say so plainly, but still surface whatever
-        # trustworthy non-RAG facts exist (HOD, lab count below) rather than going
-        # completely blank, since those come from a separate, verified data source.
-        if department and not rag_result["sources"]:
-            parts = [f"I couldn't find detailed official curriculum information for the {department} department in our indexed documents, but here's what I can confirm:"]
-            # Phase 2: DepartmentIndex (lib/departments.ts + lib/dept-data.ts) descriptive
-            # data — vision/mission/history — as a verified fallback when the PDF-backed
-            # RAG path has nothing for this department. Zero LLM, plain data lookup.
-            if dept_key and self.department_index.has(dept_key):
-                dept_rec = self.department_index.get(dept_key)
-                if dept_rec.get("vision"):
-                    parts.append(f"**Vision**: {dept_rec['vision']}")
-                if dept_rec.get("mission"):
-                    parts.append(f"**Mission**: {' '.join(dept_rec['mission'][:2])}")
-        else:
-            parts = [rag_result["answer"]]
+        sources: List[Dict[str, Any]] = []
+        verified_intake = None
+        live_intro = None
+        if lookup_key and lookup_key in WEBSITE_ROUTES and getattr(self.live_website, "enabled", False):
+            try:
+                with profiler.stage("Live Website"):
+                    live_dept = self.live_website.fetch_page(WEBSITE_ROUTES[lookup_key], max_retries=0)
+                if live_dept and live_dept.verified_live and live_dept.text:
+                    sources.append({
+                        "file": live_dept.title or f"{dept_title} Page",
+                        "page": 1,
+                        "department": dept_code or "General",
+                        "url": live_dept.url,
+                        "source_type": "live_web",
+                        "fetched_at": live_dept.fetched_at_iso,
+                        "verified_live": True,
+                        "snippet": live_dept.text[:150],
+                    })
+                    intake_m = re.search(
+                        r"\b(?:sanctioned\s+intake|annual\s+intake|intake)\s*[:\-]?\s*(\d{2,4})\b",
+                        live_dept.text,
+                        re.IGNORECASE,
+                    )
+                    if intake_m:
+                        verified_intake = intake_m.group(1)
+                    if not dept_rec.get("introduction"):
+                        live_intro = clean_fallback_text(live_dept.text, query=f"{dept_title} overview program", max_items=3)
+            except Exception as e:
+                logger.warning(f"Department overview live fetch failed for {lookup_key}: {e}")
 
-        hod = HOD_INFO.get(dept_key) if dept_key else None
-        if hod:
-            parts.append(f"**HOD**: {hod['name']} ({hod['role']})")
+        if not sources and dept_rec:
+            sources.append({
+                "file": f"{dept_title} Overview",
+                "page": 1,
+                "department": dept_code or "General",
+                "source_type": "local_fallback",
+                "verified_live": False,
+                "snippet": (dept_rec.get("introduction") or dept_rec.get("tagline") or "")[:150],
+            })
+
+        header = f"**{dept_title}**" + (f" ({dept_code})" if dept_code and dept_code.lower() not in dept_title.lower() else "")
+        parts: List[str] = [header]
+
+        intro = (dept_rec.get("introduction") or dept_rec.get("history") or "").strip().replace("\\'", "'").replace('\\"', '"')
+        tagline = (dept_rec.get("tagline") or "").strip().replace("\\'", "'").replace('\\"', '"')
+        if intro:
+            # Keep intro crisp (first 2-3 sentences)
+            sentences = re.split(r"(?<=[.!?])\s+", intro)
+            short_intro = " ".join(sentences[:3]).strip()
+            parts.append(short_intro)
+        elif live_intro:
+            parts.append(live_intro)
+        elif tagline:
+            parts.append(tagline)
+        elif lookup_key == "cse-cs":
+            parts.append(
+                "The B.Tech program in Computer Science and Engineering (Cyber Security) focuses on network security, "
+                "cryptography, ethical hacking, digital forensics, and secure systems engineering."
+            )
+
+        bullets: List[str] = []
+        degree = dept_rec.get("degree") or ("B.Tech" if lookup_key == "cse-cs" else None)
+        duration = dept_rec.get("duration") or ("4 Years" if lookup_key == "cse-cs" else None)
+        if degree:
+            prog_line = f"{degree} in {dept_title}" + (f" ({duration})" if duration else "")
+            bullets.append(f"- **Programme:** {prog_line}")
+        if verified_intake:
+            bullets.append(f"- **Intake:** {verified_intake} seats")
+
+        if dept_key:
+            hod_res = self.live_faculty_resolver.resolve_hod_for_department(dept_key)
+            if hod_res and hod_res.get("confidence", 0) >= 0.7 and hod_res.get("answer"):
+                hod_lines = [l.strip() for l in strip_source_metadata(hod_res["answer"]).splitlines() if l.strip()]
+                if hod_lines and hod_lines[0].lower().startswith("current **head"):
+                    # Multi-HOD response: combine the bullet entries cleanly without repeating header
+                    hod_entries = []
+                    for hl in hod_lines[1:4]:
+                        clean_hl = re.sub(r"^[-*•]\s+", "", hl).split(" — Specialization:")[0].strip()
+                        if clean_hl:
+                            hod_entries.append(clean_hl)
+                    if hod_entries:
+                        bullets.append(f"- **Head of Department (HOD):** {'; '.join(hod_entries)}")
+                elif hod_lines:
+                    bullets.append(f"- **Head of Department (HOD):** {hod_lines[0]}")
+            elif dept_rec.get("hod_name"):
+                role = dept_rec.get("hod_title") or "Head of Department"
+                bullets.append(f"- **Head of Department (HOD):** {dept_rec['hod_name']} ({role})")
 
         with profiler.stage("Labs Lookup"):
-            labs = self.labs_directory.get_labs_for_department(dept_key) if dept_key else None
+            labs = self.labs_directory.get_labs_for_department(lookup_key or dept_key) if (lookup_key or dept_key) else None
         if labs:
-            parts.append(f"**Laboratories**: {len(labs)} specialized labs in the department.")
+            top_labs = ", ".join(l["name"] for l in labs[:4] if isinstance(l, dict) and l.get("name"))
+            lab_line = f"{len(labs)} specialized laboratories" + (f" (including {top_labs})" if top_labs else "")
+            bullets.append(f"- **Facilities & Laboratories:** {lab_line}")
 
-        parts.append(
-            f"**Placements**: MLRIT's overall placement rate is {COLLEGE_INFO['placement_rate']}, "
-            f"with packages up to {COLLEGE_INFO['highest_package']}."
-        )
+        if bullets:
+            parts.append("\n".join(bullets))
 
         nav_target = None
         nav_url = None
-        if dept_key and dept_key in WEBSITE_ROUTES:
-            nav_target = dept_key
-            nav_url = WEBSITE_ROUTES[dept_key]
+        route_key = lookup_key if (lookup_key and lookup_key in WEBSITE_ROUTES) else (dept_key if (dept_key and dept_key in WEBSITE_ROUTES) else None)
+        if route_key:
+            nav_target = route_key
+            nav_url = WEBSITE_ROUTES[route_key]
 
         return {
             "answer": "\n\n".join(parts),
-            "sources": rag_result["sources"],
+            "sources": sources,
             "navigation_target": nav_target,
             "navigation_url": nav_url,
-            "confidence": rag_result["confidence"],
+            "confidence": 1.0 if (dept_rec or sources) else 0.7,
             "query_type": "department",
+            "_skip_entity_scan": True,
         }
 
     async def _handle_general_query(

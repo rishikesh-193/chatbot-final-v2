@@ -140,7 +140,6 @@ PURE_NAVIGATION_SYNONYMS = {
     "nirf": ["nirf"],
     "chronicles": ["news"],
     "events": ["events", "event"],
-    "clubs": ["clubs", "club"],
     "contact": ["contact"],
     "about": ["about"],
 }
@@ -231,6 +230,112 @@ GENERAL_INFO_KEYWORDS = [
     "document",
     "documents",
     "hod",
+    "crt",
+    "qualification",
+    "qualifications",
+    "preparation",
+    "programming language",
+    "programming languages",
+    # Academic & curriculum keywords:
+    "subject",
+    "subjects",
+    "third year",
+    "second year",
+    "first year",
+    "fourth year",
+    "final year",
+    "1st year",
+    "2nd year",
+    "3rd year",
+    "4th year",
+    "3-1",
+    "3-2",
+    "2-1",
+    "2-2",
+    "4-1",
+    "4-2",
+    "1-1",
+    "1-2",
+    "semester",
+    "semesters",
+    "sem",
+    "sems",
+    "curriculum",
+    "syllabus",
+    "syllabi",
+    "elective",
+    "electives",
+    "regulation",
+    "regulations",
+    "academic",
+    "academics",
+    # Institutional leadership & governance:
+    "chairman",
+    "vice chairman",
+    "secretary",
+    "treasurer",
+    "director",
+    "dean",
+    "founder",
+    "founder chairman",
+    "patron",
+    "laxman reddy",
+    "marri laxman reddy",
+    "lakshman reddy",
+    "marri lakshman reddy",
+    "marri lakshman",
+    "lakshman",
+    "marri laxman",
+    "laxman",
+    "legacy",
+    "about legacy",
+    "mlrit legacy",
+    "history of mlrit",
+    "milestones",
+    "rajashekar reddy",
+    "marri rajashekhar reddy",
+    "shravan kumar",
+    "svs prasad",
+    "radhika devi",
+    "governing body",
+    "governing council",
+    "internal governance",
+    "governance",
+    "statutory bodies",
+    "management",
+    "kmr educational society",
+    # Campus, Facilities & Disclosures:
+    "vision",
+    "mission",
+    "core values",
+    "mandatory disclosure",
+    "mandatory disclosures",
+    "aicte",
+    "anti ragging",
+    "anti-ragging",
+    "grievance",
+    "icc",
+    "library",
+    "marri balreddy",
+    "sti hub",
+    "hospital",
+    "amenities",
+    "facilities",
+    "green campus",
+    "chronicles",
+    "annual day",
+    "trishna",
+    "traditional day",
+    "zignasa",
+    "zenith",
+    "equinox",
+    "nss",
+    "citizen charter",
+    "transcripts",
+    "grade card",
+    "marks memo",
+    "timetable",
+    "timetables",
 ]
 
 # Self-references that always mean the query is about MLRIT, regardless of topic.
@@ -259,12 +364,31 @@ _FOLLOWUP_STOPWORDS = {
     "what", "which", "who", "how", "when", "where", "why", "i", "you", "we",
     "they", "it", "this", "that", "these", "those", "and", "or", "in", "on",
     "at", "be", "can", "could", "would", "should", "will", "my", "me",
+    "their", "theirs", "his", "her", "hers", "its", "them", "him", "about",
+    "there", "have", "has", "had", "with", "from", "by", "some", "any",
+    "much", "many", "tell", "give", "know",
 }
 _GENERIC_FOLLOWUP_WORDS = {
     "document", "documents", "detail", "details", "process", "steps", "step",
     "criteria", "requirement", "requirements", "required", "more", "else",
     "fee", "fees", "cost", "deadline", "need", "needed", "available",
     "list", "info", "information", "date", "dates", "time", "duration",
+    # Faculty & People follow-ups:
+    "qualification", "qualifications", "degree", "degrees", "education",
+    "experience", "background", "research", "profile", "contact", "email",
+    "phone", "number", "designation", "role", "cabin", "office", "room",
+    "hod", "head", "professor", "professors", "faculty", "staff",
+    # Placements, Companies & Packages:
+    "company", "companies", "offer", "offers", "offered", "offering",
+    "package", "packages", "salary", "lpa", "ctc", "highest", "average",
+    "lowest", "median", "top", "recruiter", "recruiters", "recruited",
+    "visiting", "visit", "selection", "interview", "rounds", "round",
+    "hire", "hiring", "placed", "placement", "internship", "internships", "stipend",
+    # Training, CRT & Skills:
+    "language", "languages", "programming", "coding", "technical", "skills",
+    "skill", "topics", "topic", "prepare", "preparation", "syllabus",
+    "subject", "subjects", "course", "courses", "learn", "study", "guidance",
+    "training", "crt",
 }
 
 
@@ -391,6 +515,12 @@ class QueryRouter:
 
         if any(ref in query_lower for ref in MLRIT_SELF_REFERENCES):
             return True
+        try:
+            from administration_directory import is_founder_typo_query
+            if is_founder_typo_query(query):
+                return True
+        except ImportError:
+            pass
         if any(re.search(p, query_lower) for p in OFF_TOPIC_PATTERNS):
             return False
         if match_canonical_route(query_lower):
@@ -398,6 +528,20 @@ class QueryRouter:
         if any(re.search(r'\b' + re.escape(k) + r'\b', query_lower) for k in GENERAL_INFO_KEYWORDS):
             return True
         if any(re.search(r'\b' + re.escape(k) + r'\b', query_lower) for k in DEPARTMENT_KEYWORDS):
+            return True
+        if re.search(
+            r"\b(scope|apex|ewb|iucee|came|cie|literati|codestats|aws\s*sbg|robotics|nss|csi)\b",
+            query_lower,
+        ):
+            return True
+
+        # Common typos and shorthand normalization
+        normalized_query = re.sub(r"\byr\b", "year", query_lower)
+        normalized_query = re.sub(r"\bsubjekts?\b", "subjects", normalized_query)
+        normalized_query = re.sub(r"\bplcmnts?\b", "placements", normalized_query)
+        normalized_query = re.sub(r"\blxmn\b", "laxman", normalized_query)
+        normalized_query = re.sub(r"\bredy\b", "reddy", normalized_query)
+        if any(re.search(r'\b' + re.escape(k) + r'\b', normalized_query) for k in GENERAL_INFO_KEYWORDS):
             return True
 
         if conversation_history and _is_generic_followup(query):
@@ -555,3 +699,41 @@ class QueryRouter:
         normalized = re.sub(r"[^\w\s&-]", "", query.lower()).strip()
         normalized = re.sub(r"\s+", " ", normalized)
         return normalized in DEPARTMENT_KEYWORDS
+
+    def is_department_overview_query(self, query: str) -> bool:
+        """
+        True when the query asks for a general overview/introduction of a department
+        (e.g. "cse", "tell about cse", "tell me about ece department", "about aiml")
+        without narrowing to a specific sub-topic like placements, HOD, syllabus, labs,
+        cutoff ranks, fees, faculty, or events.
+        """
+        if self.is_bare_department_query(query):
+            return True
+        q = re.sub(r"[^\w\s&-]", " ", query.lower())
+        q = re.sub(r"\s+", " ", q).strip()
+        if not q:
+            return False
+
+        # Sub-topics that must keep routing to their specialized handlers / RAG
+        subtopic_blockers = (
+            "placement", "placements", "package", "recruiter", "recruiters", "company", "companies",
+            "hod", "head of department", "faculty", "professor", "professors", "staff", "teacher",
+            "lab", "labs", "laboratory", "laboratories",
+            "syllabus", "syallabus", "sylabus", "syllabi", "subject", "subjects", "curriculum",
+            "fee", "fees", "cutoff", "cutoffs", "rank", "eamcet", "eapcet", "admission", "eligibility",
+            "event", "events", "club", "clubs", "research", "project", "projects",
+            "achievement", "achievements", "mou", "mous", "internship", "internships",
+            "should i", "good", "worth it", "compare", "vs", "versus",
+        )
+        if any(re.search(r"\b" + re.escape(w) + r"\b", q) for w in subtopic_blockers):
+            return False
+
+        dept = self.extract_department(q)
+        if not dept:
+            return False
+
+        overview_patterns = [
+            r"^(?:tell\s+(?:me\s+)?about|about|overview\s+of|details\s+(?:about|of)|info(?:rmation)?\s+(?:on|about)|what\s+is|explain|describe|know\s+(?:more\s+)?about)\s+(?:the\s+)?[\w\s&-]+(?:\s+(?:department|dept|branch|program|programme|engineering))?$",
+            r"^(?:the\s+)?[\w\s&-]+\s+(?:department|dept|branch|program|programme)\s*(?:overview|details|info|information)?$",
+        ]
+        return any(re.match(pat, q) for pat in overview_patterns)

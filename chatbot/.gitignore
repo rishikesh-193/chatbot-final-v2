@@ -1,0 +1,12 @@
+# Chatbot Backend Git Ignore
+.env
+.env.*
+.venv/
+venv/
+chroma_db/
+vector_db/
+__pycache__/
+indexes/__pycache__/
+ingest/__pycache__/
+*.log
+
