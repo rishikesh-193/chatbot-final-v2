@@ -74,7 +74,9 @@ const nextConfig = {
               // Telangana Today, EdexLive, LinkedIn, ...), which can't be a fixed list.
               "img-src 'self' data: blob: https:",
               // News API + Supabase (auth + content reads) + chatbot backend + self
-              `connect-src 'self' https://mlrit.ac.in https://lkfrcvxdpfpgosogvvvg.supabase.co ${CONNECT_SRC_EXTRA.join(' ')}`,
+              `connect-src 'self' https://mlrit.ac.in https://lkfrcvxdpfpgosogvvvg.supabase.co https://basemaps.cartocdn.com https://tiles.basemaps.cartocdn.com https://a.basemaps.cartocdn.com https://b.basemaps.cartocdn.com https://c.basemaps.cartocdn.com https://d.basemaps.cartocdn.com https://unpkg.com ${CONNECT_SRC_EXTRA.join(' ')}`,
+              // MapLibre GL worker script (blob: for inline worker; unpkg for CDN worker fallback)
+              "worker-src 'self' blob:",
               // Google Street View / Maps panorama embeds (Virtual Tour) + Instagram Reels
               // Video/audio: bundled files, /cdn proxy (both 'self'), plus blob:
               // for the admin live preview showing a not-yet-uploaded file.
@@ -107,6 +109,12 @@ const nextConfig = {
       { source: '/campus-life/library', destination: '/student-life/facilities', permanent: true },
       // Retired faculty profile — send the old shared URL to the EEE listing
       // instead of leaving visitors on a dead 404 page.
+      // IQAC restructure: Objectives and Functions now live on the overview page;
+      // Initiatives and Support were folded into Best Practices and Contact Us.
+      { source: '/iqac/objectives', destination: '/iqac#quality-policy', permanent: true },
+      { source: '/iqac/functions', destination: '/iqac#functions', permanent: true },
+      { source: '/iqac/initiatives', destination: '/iqac/best-practices', permanent: true },
+      { source: '/iqac/support', destination: '/iqac/contact', permanent: true },
       { source: '/faculty/dr-b-v-rajanna-eee', destination: '/departments/eee#all-faculty', permanent: true },
     ];
   },

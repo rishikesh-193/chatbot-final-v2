@@ -1,6 +1,7 @@
 'use client';
 
 import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import { RECRUITERS, MOUS, type RecruiterLogo } from '@/lib/placements';
 
 const gradientText: React.CSSProperties = {
@@ -28,6 +29,7 @@ export default function RecruitersPage({ logos }: { logos: RecruiterLogo[] }) {
             <p className="mt-4 text-white/55 max-w-[680px]">
               Leading organisations across IT, product, consulting, and core engineering sectors recruit regularly from MLRIT.
             </p>
+            <PlacementHeadContact className="mt-6" />
           </Reveal>
         </div>
 

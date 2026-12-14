@@ -34,6 +34,7 @@ export default function PageHeader({
   crumbs,
   variant = 'green',
   tone = 'dark',
+  aside,
 }: {
   eyebrow?: string;
   title: string;
@@ -42,6 +43,8 @@ export default function PageHeader({
   crumbs?: { label: string; href?: string }[];
   variant?: Variant;
   tone?: Tone;
+  /** Optional block rendered left-aligned below the heading and dek. */
+  aside?: ReactNode;
 }) {
   // CMS wins when set; every field falls back to what the page passes, so an
   // unedited route renders exactly as before.
@@ -230,6 +233,8 @@ export default function PageHeader({
             {dek}
           </p>
         )}
+
+        {aside && <div className="mt-8 md:mt-10">{aside}</div>}
       </div>
 
       {/* CSS animations — one keyframe set, applied via animation-delay per element */}

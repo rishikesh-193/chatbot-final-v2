@@ -328,7 +328,7 @@ export default function SearchOverlay({
       { title: 'Dean, Academics', description: "Dean's Message · About MLRIT", url: '/about/messages/dean', keys: ['dean', 'dean academics'] },
       { title: 'Controller of Examinations', description: 'Examinations contacts & support', url: '/examinations/support', keys: ['controller of examinations', 'coe'] },
       { title: 'Admission Officer', description: 'Admissions key contacts & support', url: '/admissions/support', keys: ['admission officer', 'admissions officer', 'admissions i/c'] },
-      { title: 'IQAC Coordinator', description: 'IQAC contacts & support', url: '/iqac/support', keys: ['iqac coordinator', 'iqac head'] },
+      { title: 'IQAC Coordinator', description: 'IQAC contacts & support', url: '/iqac/contact', keys: ['iqac coordinator', 'iqac head'] },
       { title: 'Chairman, Vice Chairman & Secretary', description: 'KMR Educational Society Governing Body · Legacy', url: '/about/legacy', keys: ['chairman', 'vice chairman', 'secretary'] },
     ];
     ADMIN_CONTACTS.forEach((admin) => {

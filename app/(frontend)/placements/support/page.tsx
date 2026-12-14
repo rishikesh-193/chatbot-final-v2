@@ -3,6 +3,7 @@ import { getRows } from '@/lib/content/rows';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 import PageHeader from '@/components/PageHeader';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import Reveal from '@/components/motion/Reveal';
 import { PLACEMENT_CONTACTS } from '@/lib/placements';
@@ -42,6 +43,7 @@ export default async function PlacementsSupportPage() {
         dek="Recruiter enquiries, campus drive requests and corporate connect — reach the Training & Placement Cell directly."
         crumbs={[{ label: 'Home', href: '/' }, { label: 'Placements', href: '/placements/overview' }, { label: 'Contact T&P' }]}
         variant="green"
+        aside={<PlacementHeadContact />}
       />
       <PlacementsQuickNav active="/placements/support" />
 

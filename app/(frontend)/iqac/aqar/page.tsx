@@ -4,17 +4,10 @@ import { getRows } from '@/lib/content/rows';
 import { getSection } from '@/lib/content/client';
 import { sectionDomId } from '@/lib/preview/dom';
 import { asText } from '@/lib/content/sections';
-import IQACQuickNav from '@/components/IQACQuickNav';
 import { Section, H2, Lede } from '@/components/PageSection';
 import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
-import SideQuickNav from '@/components/SideQuickNav';
 
 export const metadata: Metadata = { title: 'AQAR — IQAC — MLRIT' };
-
-const NAV_ITEMS = [
-  { id: 'about',   label: 'About AQAR' },
-  { id: 'reports', label: 'Reports'    },
-];
 
 /** Fallback list, used until the CMS section is saved. */
 const FALLBACK_REPORTS = [
@@ -76,18 +69,11 @@ export default async function AQARPage() {
         crumbs={[{ label: 'Home', href: '/' }, { label: 'IQAC', href: '/iqac' }, { label: 'AQAR' }]}
         variant="green"
       />
-      <IQACQuickNav active="/iqac/aqar" />
-
       <div id={sectionDomId('iqac/aqar')} className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
         <div className="flex-1 min-w-0">
 
           {/* About */}
-          <Section id="about">
+          <Section compact id="about">
             <H2 italic="">{copy('aboutHeading', 'About AQAR')}</H2>
             <div className="mt-4 md:mt-6 grid md:grid-cols-2 gap-4 md:gap-8">
               <Reveal preset="right">
@@ -112,7 +98,7 @@ export default async function AQARPage() {
           </Section>
 
           {/* Reports */}
-          <Section id="reports" surface>
+          <Section compact id="reports" surface>
             <H2 italic="">{copy('reportsHeading', 'AQAR Reports')}</H2>
             <Lede>
               {copy('reportsLede', 'Annual Quality Assurance Reports for each academic year. Click to download the PDF.')}

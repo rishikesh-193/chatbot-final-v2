@@ -276,7 +276,7 @@ export default function Placements(props: PlacementsProps) {
             <Link
               href="/placements/overview"
               style={{ backgroundColor: '#e85d04' }}
-              className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full text-white font-semibold text-[0.9rem] hover:shadow-primary-glow hover:-translate-y-[1px] transition-all duration-300"
+              className="inline-flex items-center gap-2.5 h-12 px-6 rounded-full g2 text-white font-semibold text-[0.9rem] hover:shadow-primary-glow hover:-translate-y-[1px] transition-all duration-300"
             >
               Explore All Placements
               <ArrowUpRight className="w-4 h-4" />

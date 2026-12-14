@@ -1,6 +1,7 @@
 
 import Reveal from '@/components/motion/Reveal';
 import PageHeader from '@/components/PageHeader';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import { READINESS_MODULES, BRANCH_CURRICULA } from '@/lib/placements';
 import SideQuickNav from '@/components/SideQuickNav';
@@ -30,6 +31,7 @@ export default async function IndustryReadinessPage() {
         dek="The training pipeline that takes first-years to placement-ready seniors — aptitude, communication, and domain expertise."
         crumbs={[{ label: 'Home', href: '/' }, { label: 'Placements', href: '/placements/overview' }, { label: 'Industry Readiness' }]}
         variant="green"
+        aside={<PlacementHeadContact />}
       />
       <PlacementsQuickNav active="/placements/industry-readiness" />
 

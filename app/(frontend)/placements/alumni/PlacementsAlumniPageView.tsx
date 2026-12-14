@@ -4,6 +4,7 @@
 import { asText } from '@/lib/content/sections';import Reveal from '@/components/motion/Reveal';
 import AlumniGlobe from '@/components/placements/AlumniGlobe';
 import PageHeader from '@/components/PageHeader';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import { usePathname } from 'next/navigation';
 import SideQuickNav from '@/components/SideQuickNav';
@@ -30,6 +31,7 @@ export default function PlacementsAlumniPageView({ content }: { content: Record<
         dek="7,000+ MLRIT alumni working at leading MNCs and startups across the globe."
         crumbs={[{ label: 'Home', href: '/' }, { label: 'Placements', href: '/placements/overview' }, { label: 'Alumni' }]}
         variant="green"
+        aside={<PlacementHeadContact />}
       />
       <PlacementsQuickNav active={pathname} />
 

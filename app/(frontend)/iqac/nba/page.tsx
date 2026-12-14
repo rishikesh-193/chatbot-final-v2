@@ -3,18 +3,10 @@ import PageHeader from '@/components/PageHeader';
 import { getRows } from '@/lib/content/rows';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
-import IQACQuickNav from '@/components/IQACQuickNav';
 import { Section, H2, Lede } from '@/components/PageSection';
 import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
-import SideQuickNav from '@/components/SideQuickNav';
 
 export const metadata: Metadata = { title: 'NBA — MLRIT' };
-
-const NAV_ITEMS = [
-  { id: 'about',       label: 'About NBA'    },
-  { id: 'programmes',  label: 'Programmes'   },
-  { id: 'dcp',         label: 'DCP Reports'  },
-];
 
 const gradientText: React.CSSProperties = {
   backgroundImage: 'linear-gradient(180deg, var(--foreground) 0%, var(--primary) 115%)',
@@ -61,18 +53,11 @@ export default async function NBAPage() {
         crumbs={[{ label: 'Home', href: '/' }, { label: 'IQAC', href: '/iqac' }, { label: 'NBA' }]}
         variant="green"
       />
-      <IQACQuickNav active="/iqac/nba" />
-
       <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
         <div className="flex-1 min-w-0">
 
           {/* About NBA */}
-          <Section id="about">
+          <Section compact id="about">
             <H2 italic="NBA">{copy('about', 'About')}</H2>
             <div className="mt-4 md:mt-6 grid md:grid-cols-2 gap-4 md:gap-8">
               <Reveal preset="right">
@@ -102,7 +87,7 @@ export default async function NBAPage() {
           </Section>
 
           {/* Accredited Programmes */}
-          <Section id="programmes" surface>
+          <Section compact id="programmes" surface>
             <H2 italic="programmes">{copy('accredited', 'Accredited')}</H2>
             <Lede>{copy('theFollowingBTech', 'The following B.Tech programmes at MLRIT are currently accredited by the National Board of Accreditation under the Tier-1 framework.')}</Lede>
             <div className="mt-5 md:mt-8 overflow-hidden rounded-2xl border border-border bg-white shadow-card-soft">
@@ -148,7 +133,7 @@ export default async function NBAPage() {
           </Section>
 
           {/* DCP Reports */}
-          <Section id="dcp">
+          <Section compact id="dcp">
             <H2 italic="Reports">DCP</H2>
             <Lede>Departmental Compliance Profile (DCP) documents for each NBA-accredited programme at MLRIT.</Lede>
             <Stagger className="mt-5 md:mt-8 grid md:grid-cols-3 gap-3 md:gap-5" delay={0.07}>

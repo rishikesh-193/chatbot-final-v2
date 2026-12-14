@@ -1,6 +1,7 @@
 
 import Image from 'next/image';
 import Reveal from '@/components/motion/Reveal';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import { DRIVES } from '@/lib/placements';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
@@ -25,6 +26,7 @@ export default async function PlacementDrivesPage() {
             <h1 className="mt-3 font-sans font-black tracking-tighter-2 text-foreground text-[clamp(2rem,3.6vw,3rem)] leading-[1.04]">{copy('placement', 'Placement')}<span className="font-display italic font-medium" style={gradientText}>{copy('drives', 'Drives.')}</span>
             </h1>
             <p className="mt-4 max-w-[680px] text-muted leading-relaxed">{copy('industryPartnersRecruitDirectly', 'Industry partners recruit directly from campus — bringing pre-placement talks, assessments, and offer sessions to MLRIT every year.')}</p>
+            <PlacementHeadContact className="mt-6 !bg-ink !border-ink" />
           </Reveal>
         </div>
       </section>

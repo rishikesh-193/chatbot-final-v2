@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 
 import { resolveAssetUrl } from '@/lib/cdn/url';
@@ -108,15 +109,14 @@ export default function Achievements(props: AchievementsProps) {
         />
 
         <div className="relative mx-auto max-w-[1440px] px-6 md:px-10 lg:px-16">
-          {/* ── ROW 1 · HEADING — full-width, breathing room ── */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: '-80px' }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 grid lg:grid-cols-[1.15fr_1fr] gap-8 lg:gap-24 items-end"
-          >
-            <div>
+          {/* ── ROW 1 · HEADING (left) + RECOGNITION ORBIT (right) ── */}
+          <div className="relative z-10 grid lg:grid-cols-[1fr_1fr] gap-10 lg:gap-16 items-center">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-80px' }}
+              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            >
               <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-orange-50 border border-orange-200 text-primary font-sans font-extrabold text-[0.78rem] tracking-[0.24em] uppercase">
                 Recognition
               </span>
@@ -134,12 +134,22 @@ export default function Achievements(props: AchievementsProps) {
                   {accent}
                 </span>
               </h2>
-            </div>
 
-            <p className="text-foreground/75 leading-[1.75] text-[clamp(1rem,1.15vw,1.15rem)] max-w-[480px] lg:justify-self-end lg:text-right">
-              {bodyText}
-            </p>
-          </motion.div>
+              <p className="mt-6 md:mt-8 text-foreground/75 leading-[1.75] text-[clamp(1rem,1.15vw,1.15rem)] max-w-[520px]">
+                {bodyText}
+              </p>
+
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94 }}
+              whileInView={{ opacity: 1, scale: 1 }}
+              viewport={{ once: true, margin: '-80px' }}
+              transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <RecognitionOrbit logos={displayLogos} />
+            </motion.div>
+          </div>
 
           {/* ── ROW 2 · RANK CARDS — 3-across, full width, generous ── */}
           <ul className="relative z-10 mt-6 md:mt-14 grid gap-4 md:gap-8 md:grid-cols-3">
@@ -187,53 +197,83 @@ export default function Achievements(props: AchievementsProps) {
             ))}
           </ul>
 
-          {/* ── LOGOS MARQUEE ─────────────────────────────────
-              Big accreditation logos scrolling horizontally under
-              the heading + rank cards. Duplicated once so the loop
-              seams together at translateX(-50%). Fade masks at the
-              edges prevent hard cut-ins. */}
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: '-80px' }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-8 md:mt-10"
-          >
-            <div
-              className="relative"
-              style={{
-                WebkitMaskImage:
-                  'linear-gradient(90deg, transparent 0, #000 8%, #000 92%, transparent 100%)',
-                maskImage:
-                  'linear-gradient(90deg, transparent 0, #000 8%, #000 92%, transparent 100%)',
-              }}
-            >
-              {/* Mobile: w-max track + per-item margin (not gap) so -50% lands
-                  exactly on the duplicated set — a seamless loop. md+ unchanged. */}
-              <div className="flex w-max md:w-[200%] animate-[marquee_22s_linear_infinite] md:animate-marquee gap-0 md:gap-14 items-center">
-                {[...displayLogos, ...displayLogos].map((l, i) => (
-                  <figure
-                    key={`${l.name}-${i}`}
-                    className="group flex-shrink-0 flex flex-col items-center justify-center mr-5 md:mr-0"
-                  >
-                    <div className="relative flex items-center justify-center h-24 md:h-40 lg:h-44 w-32 md:w-56 lg:w-64 rounded-xl md:rounded-2xl bg-white border border-border transition-all duration-500 group-hover:border-primary/40 group-hover:shadow-[0_20px_48px_-16px_rgba(232,93,4,0.24)]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={l.src}
-                        alt={l.name}
-                        className="max-h-[70%] max-w-[76%] object-contain grayscale-[0.15] group-hover:grayscale-0 transition-all duration-500"
-                      />
-                    </div>
-                    <figcaption className="mt-2 md:mt-4 font-mono text-[0.62rem] md:text-[0.7rem] font-bold tracking-[0.2em] uppercase text-muted group-hover:text-primary transition-colors">
-                      {l.name}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-            </div>
-          </motion.div>
         </div>
       </section>
+    </div>
+  );
+}
+
+/**
+ * Accreditation logos on a slowly turning ring around the MLRIT emblem.
+ *
+ * The ring (.orbit-spin) rotates; each badge carries .orbit-counter, which
+ * turns it back at the same rate so logos stay upright. Sizes are percentages
+ * of the square stage, so it scales down cleanly on phones. Hover or focus
+ * pauses the motion (globals.css) and names the logo under the emblem;
+ * reduced-motion users get a still ring.
+ */
+function RecognitionOrbit({ logos }: { logos: { name: string; src: string }[] }) {
+  const [active, setActive] = useState<string | null>(null);
+  const n = Math.max(logos.length, 1);
+
+  return (
+    <div
+      className="orbit relative mx-auto w-full max-w-[360px] sm:max-w-[480px] lg:max-w-[600px] aspect-square select-none"
+      onMouseLeave={() => setActive(null)}
+    >
+      {/* Centre — the MLRIT emblem, and the hovered body's name under it */}
+      <div className="absolute inset-[33%] rounded-full bg-white border border-border flex flex-col items-center justify-center text-center px-4">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/vectors/mlrit-logo-colorful.svg" alt="" aria-hidden className="w-[56%] h-auto" />
+        <span
+          aria-live="polite"
+          className={`mt-2 font-sans font-semibold text-[0.72rem] sm:text-[0.82rem] lg:text-[0.9rem] leading-tight min-h-[1.2em] transition-colors duration-300 ${
+            active ? 'text-primary' : 'text-foreground/60'
+          }`}
+        >
+          {active ?? 'MLRIT'}
+        </span>
+      </div>
+
+      {/* The ring the badges ride on */}
+      <div className="absolute inset-[12.5%] rounded-full border border-foreground/15 orbit-spin">
+        {logos.map((l, i) => {
+          const angle = (i / n) * Math.PI * 2 - Math.PI / 2; // first logo at 12 o'clock
+          const isActive = active === l.name;
+          return (
+            <div
+              key={`${l.name}-${i}`}
+              className="absolute w-[33%] aspect-square -translate-x-1/2 -translate-y-1/2"
+              style={{ left: `${50 + 50 * Math.cos(angle)}%`, top: `${50 + 50 * Math.sin(angle)}%` }}
+            >
+              <div className="orbit-counter w-full h-full">
+                <div
+                  tabIndex={0}
+                  role="img"
+                  aria-label={l.name}
+                  onMouseEnter={() => setActive(l.name)}
+                  onFocus={() => setActive(l.name)}
+                  onBlur={() => setActive(null)}
+                  className={`w-full h-full rounded-full bg-white border flex items-center justify-center outline-none transition-[transform,border-color,box-shadow] duration-300 ${
+                    isActive
+                      ? 'scale-[1.08] border-primary/60 shadow-[0_12px_28px_-14px_rgba(24,20,15,0.35)]'
+                      : 'border-border shadow-[0_8px_20px_-14px_rgba(24,20,15,0.25)]'
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={l.src}
+                    alt=""
+                    aria-hidden
+                    draggable={false}
+                    className="w-[80%] h-[80%] object-contain"
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

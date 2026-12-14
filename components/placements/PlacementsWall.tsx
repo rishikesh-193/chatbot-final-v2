@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 
 const HIGHLIGHTS = [
   { val: '81%',     lbl: 'Placement Rate',       sub: 'Consistently, every year' },
@@ -138,6 +139,15 @@ export default function PlacementsWall() {
           high-growth startups. Every year, MLRIT places <strong className="text-warm">81%+ of its graduates</strong> —
           this is what makes it possible.
         </motion.p>
+
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.34 }}
+          className="mt-8"
+        >
+          <PlacementHeadContact />
+        </motion.div>
 
         {/* Highlight cards */}
         <motion.div

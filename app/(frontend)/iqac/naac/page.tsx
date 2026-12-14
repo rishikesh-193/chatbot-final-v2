@@ -36,7 +36,7 @@ export default async function NAACPage() {
         </aside>
         <div className="flex-1 min-w-0">
 
-          <Section id="documents">
+          <Section compact id="documents">
             <H2 italic="snapshot">{copy('accreditation', 'Accreditation')}</H2>
             <Lede>{copy('mlritIsAccreditedBy', 'MLRIT is accredited by NAAC. Below are the key documents available for public download.')}</Lede>
             <div className="mt-5 md:mt-8 grid md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-5">

@@ -33,7 +33,7 @@ export default function IqacMinutesPage() {
       />
       <IQACQuickNav active="/iqac/minutes" />
 
-      <Section id="documents">
+      <Section compact id="documents">
         <H2 italic="">Minutes of Meeting</H2>
         <Lede>Download the minutes of each IQAC meeting by academic year.</Lede>
         <div className="mt-5 md:mt-8 grid md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-5">

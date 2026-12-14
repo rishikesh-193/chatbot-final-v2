@@ -38,7 +38,7 @@ export default function IqacPoliciesPage() {
       />
       <IQACQuickNav active="/iqac/policies" />
 
-      <Section id="documents">
+      <Section compact id="documents">
         <H2 italic="">Policy Documents</H2>
         <Lede>Download institutional policy documents by area.</Lede>
         <div className="mt-5 md:mt-8 grid md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-5">

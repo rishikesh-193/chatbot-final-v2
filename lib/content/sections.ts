@@ -316,44 +316,29 @@ export const CONTENT_SECTIONS = {
   },
 
   'home/success-stories': {
-    label: 'Homepage — Success stories',
+    label: 'Homepage — Banners',
     liveDraft: true,
     fields: [
       { name: 'eyebrow', label: 'Eyebrow', defaultValue: "Wall of Achievements" },
       { name: 'headingLead', label: 'Heading line 1', defaultValue: "Building Real Careers," },
       { name: 'headingAccent', label: 'Heading line 2', defaultValue: "Not Just Degrees." },
       { name: 'body', label: 'Body', multiline: true, defaultValue: "Real placements, real achievements — MLRIT students on the biggest campus stages and the country's top recruiters." },
+      // The banner carousel. Every banner the page shows is a row here, so each
+      // can be edited, switched off, scheduled or deleted; the page only falls
+      // back to the banners bundled in the component while this list is empty.
+      // A banner with a start date stays hidden until that day; one with an end
+      // date disappears after it. Dates are YYYY-MM-DD in Indian Standard Time.
       {
         name: 'cards',
-        label: 'Cards',
+        label: 'Banners',
         type: 'gallery',
         itemFields: [
-          { name: 'season', label: 'Season / tag' },
-          { name: 'name', label: 'Name' },
-          { name: 'detail', label: 'Detail' },
-        ],
-        defaultItems: [
-          {
-            id: 'microsoft',
-            key: 'https://i.ibb.co/MxvbKjRH/8.jpg',
-            season: 'Placement \u00b7 2026',
-            name: 'Microsoft \u2014 51 LPA',
-            detail: 'Sai Loukhya & Sailatha \u00b7 CSE',
-          },
-          {
-            id: 'faculty-cert',
-            key: 'https://i.ibb.co/670CTVrD/6.png',
-            season: 'Faculty \u00b7 Cert',
-            name: 'Mrs. Vijay Keerthika',
-            detail: 'Wipro TalentNext \u00b7 87 %',
-          },
-          {
-            id: 'football',
-            key: 'https://i.ibb.co/99JB52L2/4.jpg',
-            season: 'Sports \u00b7 1st Place',
-            name: 'MLRIT Football',
-            detail: "vs. St. Peter's \u00b7 March 21\u201322",
-          },
+          { name: 'season', label: 'Tag (top-left of the banner)' },
+          { name: 'name', label: 'Heading' },
+          { name: 'detail', label: 'Detail line' },
+          'active',
+          'startDate',
+          'endDate',
         ],
       },
     ],
@@ -2265,6 +2250,49 @@ export const CONTENT_SECTIONS = {
       { name: 'overview', label: "Overview", defaultValue: "Overview" },
     ],
   },
+  'research/downloads': {
+    label: 'Research — Downloads',
+    previewPath: '/research/downloads',
+    fields: [
+      { name: 'eyebrow', label: 'Eyebrow', defaultValue: '09 · Downloads' },
+      { name: 'titleLead', label: 'Heading', defaultValue: 'Forms and documents' },
+      { name: 'titleAccent', label: 'Heading, italic part', defaultValue: 'for researchers.' },
+      {
+        name: 'intro',
+        label: 'Intro (the request email is added after it)',
+        multiline: true,
+        defaultValue:
+          'Forms and policy documents with a download link are ready to open; for any other document, request it from the R&D Cell by writing to',
+      },
+      { name: 'email', label: 'Request email', defaultValue: 'deanresearch@mlrit.ac.in' },
+      { name: 'note', label: 'Note under the list', defaultValue: 'Documents are dispatched within two working days of request.' },
+      // One row per document. Add a row to publish a new one: pick the PDF from
+      // Media (or paste its link) and it gets a Download link; a row with no
+      // file shows a Request link that emails the R&D Cell instead.
+      {
+        name: 'documents',
+        label: 'Documents',
+        type: 'repeater',
+        itemFields: [
+          { name: 'title', label: 'Title' },
+          { name: 'file', label: 'PDF (leave empty to show a Request link)', type: 'document' },
+        ],
+        defaultItems: [
+          { id: 'publication-incentive-form', title: 'Publication Incentive Form', file: '/research/downloads/publication-incentive-form.pdf' },
+          { id: 'patent-filing-invention-disclosure-form', title: 'Patent Filing / Invention Disclosure Form', file: '/research/downloads/invention-disclosure-form.pdf' },
+          { id: 'sponsored-project-proposal-form', title: 'Sponsored Project Proposal Form', file: '' },
+          { id: 'consultancy-agreement-template', title: 'Consultancy Agreement Template', file: '' },
+          { id: 'patent-incentive-claim-form', title: 'Patent Incentive Claim Form', file: '' },
+          { id: 'travel-support-conference-form', title: 'Travel Support — Conference Form', file: '' },
+          { id: 'research-incentive-scheme-full-document', title: 'Research Incentive Scheme (Full Document)', file: '' },
+          { id: 'rd-policy-document', title: 'R&D Policy Document', file: '/research/downloads/research-and-development-policy.pdf' },
+          { id: 'ip-policy-document', title: 'IP Policy Document', file: '/research/downloads/ip-policy.pdf' },
+          { id: 'consultancy-policy-document', title: 'Consultancy Policy Document', file: '/research/downloads/consultancy-policy.pdf' },
+          { id: 'innovation-entrepreneurship-policy', title: 'Innovation & Entrepreneurship Policy', file: '/research/downloads/innovation-and-entrepreneurship-policy.pdf' },
+        ],
+      },
+    ],
+  },
   'research/support': {
     label: "Research — Support",
     previewPath: '/research/support',
@@ -2546,7 +2574,7 @@ export type FieldConfig = {
    * Read through galleryItemFields()/repeaterItemFields() rather than directly
    * — those narrow the union by the element kind actually present.
    */
-  readonly itemFields?: readonly GalleryItemField[] | readonly RepeaterItemField[];
+  readonly itemFields?: readonly (GalleryItemField | RepeaterItemField)[];
   /**
    * List fields only. How many items the consuming component can actually
    * render. Extras are kept in the data but never displayed, so the editor

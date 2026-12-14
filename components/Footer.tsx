@@ -3,8 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowUp } from './icons';
-import { resolveAssetUrl } from '@/lib/cdn/url';
-import { asGalleryItems, asRepeaterItems, asText } from '@/lib/content/sections';
+import { asRepeaterItems, asText } from '@/lib/content/sections';
 
 // ── Main nav columns (kept clean — no Careers, no Academics) ──────────────
 const MAIN_COLS = [
@@ -173,13 +172,6 @@ function UsefulLinksAccordion() {
   );
 }
 
-/** Bundled accreditation marks, used until the CMS gallery is populated. */
-const ACCREDITATION = [
-  { src: '/legacy/nirf/naac.svg', name: 'NAAC' },
-  { src: '/legacy/nirf/aicte.svg', name: 'AICTE' },
-  { src: '/legacy/nirf/nba.svg', name: 'NBA' },
-];
-
 const DEFAULT_WATERMARK = 'MLRIT';
 const DEFAULT_CRAFTED_LEAD = 'Crafted with passion by ';
 const DEFAULT_CRAFTED_NAME = 'The Students';
@@ -236,17 +228,6 @@ function columnsFrom(value: unknown): FooterColumn[] {
 export default function Footer(props: FooterContent = {}) {
   const columns = columnsFrom(props.links);
 
-  const uploaded = asGalleryItems(props.logos);
-  const logos =
-    uploaded.length > 0
-      ? uploaded
-          .map((item, i) => ({
-            src: resolveAssetUrl(item.key, { allowTransient: true }) ?? ACCREDITATION[i]?.src ?? '',
-            name: asText(item.name, ACCREDITATION[i]?.name ?? ''),
-          }))
-          .filter((logo) => logo.src)
-      : ACCREDITATION;
-
   const badgeRows = asRepeaterItems(props.badges);
   const badges =
     badgeRows.length > 0
@@ -295,27 +276,9 @@ export default function Footer(props: FooterContent = {}) {
         </div>
       </div>
 
-      {/* Accredited row */}
-      <div className="border-y border-border">
-        {/* Mobile: label + Back to top share row 1, logos drop to a full-width
-            row 2 so they can't be squeezed to nothing. md+ is one row, unchanged. */}
-        <div className="w-full px-6 md:px-10 lg:px-12 py-5 flex flex-wrap items-center gap-x-7 gap-y-4 md:gap-7">
-          <span className="font-mono text-[0.66rem] font-bold tracking-[0.22em] uppercase text-muted flex-shrink-0">
-            Accredited by
-          </span>
-          <div className="order-last md:order-none basis-full md:basis-auto flex flex-wrap md:flex-nowrap items-center justify-center md:justify-start gap-x-8 gap-y-3 md:gap-7 flex-1 min-w-0">
-            {logos.map((logo) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={logo.src}
-                src={logo.src}
-                alt={logo.name}
-                className="h-11 md:h-9 w-auto flex-shrink-0 md:flex-shrink opacity-90"
-              />
-            ))}
-          </div>
-          <BackToTop />
-        </div>
+      {/* Back to top — sits above the watermark, clear of the floating chat button */}
+      <div className="w-full px-6 md:px-10 lg:px-12 pt-6 flex justify-end">
+        <BackToTop />
       </div>
 
       {/* Big watermark + crafted line */}

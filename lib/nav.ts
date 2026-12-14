@@ -124,16 +124,7 @@ export const NAV_PRIMARY: NavItem[] = [
   },
   {
     label: 'IQAC',
-    cols: [
-      {
-        heading: 'Quality',
-        links: [
-          { label: 'IQAC', href: '/iqac' },
-          { label: 'AQAR', href: '/iqac/aqar' },
-          { label: 'NBA',  href: '/iqac/nba' },
-        ],
-      },
-    ],
+    href: '/iqac',
   },
   {
     label: 'Examinations',

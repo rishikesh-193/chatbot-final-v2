@@ -34,6 +34,8 @@ const DEPT_LABELS: Record<string, string> = {
   cse:          'Computer Science & Engineering',
   'cse-ds':     'Computer Science & Data Science',
   aiml:         'CSE (AI & ML)',
+  csit:         'Computer Science & Information Technology',
+  it:           'Information Technology',
   ece:          'Electronics & Communication Engineering',
   eee:          'Electrical & Electronics Engineering',
   mechanical:   'Mechanical Engineering',
@@ -46,6 +48,8 @@ const DEPT_SLUGS: Record<string, string> = {
   cse:          'cse',
   'cse-ds':     'cse-ds',
   aiml:         'aiml',
+  csit:         'csit',
+  it:           'it',
   ece:          'ece',
   eee:          'eee',
   mechanical:   'mechanical',
@@ -193,7 +197,7 @@ export default async function FacultyProfilePage(
                   <div>
                     <div className="font-mono text-[0.68rem] tracking-[0.16em] uppercase text-muted mb-1">{copy('teachingExperience', 'Teaching Experience')}</div>
                     <div className="font-sans font-bold text-foreground text-[0.9rem]">
-                      {f.experience} years
+                      {/^\d+(\.\d+)?$/.test(f.experience) ? `${f.experience} years` : f.experience}
                     </div>
                   </div>
                 )}

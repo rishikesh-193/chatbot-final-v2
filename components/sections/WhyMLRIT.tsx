@@ -79,17 +79,6 @@ export default function WhyMLRIT(props: WhyMLRITProps) {
         }}
       />
 
-      {/* ── Decorative background artwork — full opacity everywhere.
-          Hidden on mobile: the single-column stack puts body copy across
-          the full width, and the ribbon (sized for the desktop spotlight
-          mask) cuts straight across the footnote paragraph there. */}
-      <img
-        src="/vectors/whymlrit-background.svg"
-        alt=""
-        aria-hidden
-        className="hidden md:block absolute inset-0 w-full h-full object-cover pointer-events-none z-[0]"
-      />
-
       {/* Strong cream spotlight anchored precisely over the headline zone
           (top-left of the section). Fully opaque cream at the centre so
           the "Industry." word reads sharp, fading out to transparent at
@@ -155,9 +144,9 @@ export default function WhyMLRIT(props: WhyMLRITProps) {
             <Link
               href="/admissions/overview"
               style={{ backgroundColor: '#e85d04' }}
-              className="group inline-flex items-center gap-3 h-12 md:h-14 pl-5 pr-5 rounded-xl text-white font-semibold text-[0.95rem] md:text-[1rem] tracking-[-0.005em] hover:shadow-primary-glow hover:-translate-y-[1px] transition-all duration-300 ease-out-quart w-fit"
+              className="group inline-flex items-center gap-3 h-12 md:h-14 pl-5 pr-5 rounded-[22px] g2 text-white font-semibold text-[0.95rem] md:text-[1rem] tracking-[-0.005em] hover:shadow-primary-glow hover:-translate-y-[1px] transition-all duration-300 ease-out-quart w-fit"
             >
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-white/20 group-hover:bg-white/30 transition-colors">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-[10px] g2 bg-white/20 group-hover:bg-white/30 transition-colors">
                 <ArrowRight className="w-3.5 h-3.5" />
               </span>
               Start Your Application
@@ -166,7 +155,7 @@ export default function WhyMLRIT(props: WhyMLRITProps) {
             {/* Phone pill — admissions contact */}
             <a
               href="tel:+919652226061"
-              className="group inline-flex items-center gap-3 md:gap-4 h-14 md:h-16 pl-2 pr-4 md:pr-6 rounded-full bg-white border border-border hover:border-primary/40 hover:shadow-sm transition-all max-w-full"
+              className="group inline-flex items-center gap-3 md:gap-4 h-14 md:h-16 pl-2 pr-4 md:pr-6 rounded-full g2 bg-white border border-border hover:border-primary/40 hover:shadow-sm transition-all max-w-full"
             >
               <span
                 className="inline-flex items-center justify-center w-10 h-10 md:w-12 md:h-12 rounded-full text-white flex-shrink-0"

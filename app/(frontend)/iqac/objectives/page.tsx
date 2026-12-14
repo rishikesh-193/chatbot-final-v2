@@ -118,7 +118,7 @@ export default async function ObjectivesPage() {
         </aside>
         <div className="flex-1 min-w-0">
 
-          <Section id="goals">
+          <Section compact id="goals">
             <H2 italic="">{copy('strategicGoalsOfIqac', 'Strategic Goals of IQAC')}</H2>
             <Lede>{copy('drivingExcellenceThroughContinuous', 'Driving Excellence through Continuous Quality Enhancement — by integrating quality benchmarks into all institutional processes, IQAC ensures that every academic and administrative activity contributes to sustainable growth, stakeholder satisfaction, and national and international recognition.')}</Lede>
             <Stagger className="mt-5 md:mt-8 grid md:grid-cols-2 gap-3 md:gap-5" delay={0.07}>
@@ -134,7 +134,7 @@ export default async function ObjectivesPage() {
             </Stagger>
           </Section>
 
-          <Section id="quality-policy">
+          <Section compact id="quality-policy">
             <H2 italic="">{copy('qualityPolicy', 'Quality Policy')}</H2>
             <Reveal preset="right">
               <p className="mt-4 text-foreground leading-relaxed text-[1.05rem] font-semibold">{copy('committedToAcademicExcellence', 'Committed to Academic Excellence and Continuous Improvement')}</p>

@@ -85,7 +85,7 @@ export default async function InitiativesPage() {
         </aside>
         <div className="flex-1 min-w-0">
 
-          <Section id="initiatives">
+          <Section compact id="initiatives">
             <H2 italic="">{copy('majorQualityInitiatives', 'Major Quality Initiatives')}</H2>
             <Lede>{copy('theIqacActivelyCoordinates', 'The IQAC actively coordinates institutional initiatives in the following areas to ensure holistic institutional development:')}</Lede>
             <Reveal preset="up" delay={0.08}>
@@ -105,7 +105,7 @@ export default async function InitiativesPage() {
             </Reveal>
           </Section>
 
-          <Section id="responsibilities">
+          <Section compact id="responsibilities">
             <H2 italic="">{copy('keyResponsibilities', 'Key Responsibilities')}</H2>
             <Reveal preset="right">
               <p className="mt-4 text-muted leading-relaxed text-[1rem]">{copy('theIqacActsAs', 'The IQAC acts as the institutional quality catalyst by:')}</p>

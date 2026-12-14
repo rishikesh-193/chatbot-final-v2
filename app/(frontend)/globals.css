@@ -2,6 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* MapLibre GL — required for map canvas and controls to render correctly */
+@import 'maplibre-gl/dist/maplibre-gl.css';
+
 /* ════════════════════════════════════════════════════════════════
    GLOBAL CSS — design tokens + base reset
    Mirrors the static-site theme tokens but lives in the Next.js
@@ -216,6 +219,29 @@ button { font: inherit; cursor: pointer; }
   z-index: 0;
 }
 /* ── ChroniclesAttentionButton ─────────────────────────────── */
+/* ── G2 corners ─────────────────────────────────────────────
+   Continuous-curvature (squircle) corners for CTAs: the curve eases into
+   the straight edge instead of meeting it at a circular arc. Works with
+   any border-radius, including pills. Browsers without corner-shape just
+   keep the ordinary rounded corner. */
+.g2 { corner-shape: squircle; }
+
+/* ── Recognition orbit (homepage Achievements) ─────────────────
+   .orbit-spin turns the ring; .orbit-counter turns each badge back the
+   other way at the same speed so logos stay upright as they travel.
+   Hovering the orbit pauses everything so a logo can be read. */
+@keyframes orbit-spin { to { transform: rotate(360deg); } }
+@keyframes orbit-spin-rev { to { transform: rotate(-360deg); } }
+.orbit-spin    { animation: orbit-spin var(--orbit-dur, 60s) linear infinite; }
+.orbit-counter { animation: orbit-spin-rev var(--orbit-dur, 60s) linear infinite; }
+.orbit:hover .orbit-spin,
+.orbit:hover .orbit-counter,
+.orbit:focus-within .orbit-spin,
+.orbit:focus-within .orbit-counter { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .orbit-spin, .orbit-counter { animation: none; }
+}
+
 @keyframes chron-spin {
   to { transform: translate(-50%, -50%) rotate(360deg); }
 }
@@ -226,13 +252,15 @@ button { font: inherit; cursor: pointer; }
 .chron-wrap {
   position: relative;
   display: inline-block;
-  border-radius: 8px;
+  border-radius: 16px;
+  corner-shape: squircle;
   padding: 2px;
 }
 .chron-ring {
   position: absolute;
   inset: 0;
-  border-radius: 8px;
+  border-radius: 16px;
+  corner-shape: squircle;
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
@@ -258,7 +286,8 @@ button { font: inherit; cursor: pointer; }
   content: '';
   position: absolute;
   inset: 2px;
-  border-radius: 6px;
+  border-radius: 14px;
+  corner-shape: squircle;
   background: #b0ada8;
 }
 .chron-box {
@@ -270,21 +299,23 @@ button { font: inherit; cursor: pointer; }
   user-select: none;
   display: inline-block;
   text-decoration: none;
-  border-radius: 6px;
+  border-radius: 14px;
+  corner-shape: squircle;
   position: relative;
   z-index: 1;
 }
 .chron-box .chron-inner {
   background-color: #fff;
   border: 2px solid #fff;
-  padding: 3px 10px;
-  border-radius: 3px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  corner-shape: squircle;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .chron-label {
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   letter-spacing: 0.02em;
   color: #1a1a1a;
   font-weight: 600;
@@ -296,11 +327,11 @@ button { font: inherit; cursor: pointer; }
   transform: translateY(3px);
 }
 .chron-new {
-  font-size: 0.5rem;
+  font-size: 0.55rem;
   font-weight: 900;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  padding: 1px 4px;
+  padding: 2px 5px;
   border-radius: 999px;
   background: #e85d04;
   color: #fff;

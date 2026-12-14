@@ -4,6 +4,7 @@ import { getSection } from '@/lib/content/client';
 import { trackRecordFrom } from '@/lib/content/track-record';
 import { asText } from '@/lib/content/sections';
 import PageHeader from '@/components/PageHeader';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import PlacementTrackRecord from '@/components/placements/PlacementTrackRecord';
 import SideQuickNav from '@/components/SideQuickNav';
@@ -52,6 +53,7 @@ export default async function PlacementsStatisticsPage() {
         dek="Verified placement outcomes year on year — offers, packages, and company participation from our campus recruitment seasons."
         crumbs={[{ label: 'Home', href: '/' }, { label: 'Placements', href: '/placements/overview' }, { label: 'Statistics' }]}
         variant="green"
+        aside={<PlacementHeadContact />}
       />
       <PlacementsQuickNav active="/placements/statistics" />
 

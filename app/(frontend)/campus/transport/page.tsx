@@ -11,9 +11,9 @@ export const metadata: Metadata = {
 
 export default function TransportPage() {
   return (
-    <>
+    <div className="min-h-screen tracking-[0.015em]" style={{ background: '#FAF9F5' }}>
       <TransportHero />
       <TransportRoutes routes={BUS_ROUTES} />
-    </>
+    </div>
   );
 }

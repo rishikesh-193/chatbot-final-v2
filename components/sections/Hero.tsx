@@ -2,11 +2,9 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { useRef, useState } from 'react';
 import { ChevronRight } from '../icons';
 import { resolveAssetUrl } from '@/lib/cdn/url';
 import { sectionDomId, useMergedSection } from '@/lib/preview/context';
-import VideoLightbox from '../VideoLightbox';
 
 const lineUp = {
   hidden: { opacity: 0, y: 22 },
@@ -20,7 +18,6 @@ const DEFAULT_BODY =
 /** Bundled media, used until something is uploaded for this section. */
 const DEFAULT_FILM = '/videos/hero.mp4';
 const DEFAULT_POSTER = '/images/campus/SBS_1131.JPG';
-
 type HeroProps = {
   headlineLead?: string;
   headlineAccent?: string;
@@ -43,118 +40,78 @@ export default function Hero(props: HeroProps) {
   const filmSrc = resolveAssetUrl(film?.trim(), { allowTransient: true }) || DEFAULT_FILM;
   const posterSrc = resolveAssetUrl(poster?.trim(), { allowTransient: true }) || DEFAULT_POSTER;
 
-  const [filmOpen, setFilmOpen] = useState(false);
-
-  // Video preview stays static — no scroll-driven scale/drift.
-  const sectionRef = useRef<HTMLElement>(null);
-  const previewScale = 1;
-  const previewX = 0;
-  const previewY = 0;
-
   return (
-    <section ref={sectionRef} id={sectionDomId('home/hero')} className="relative pt-5 md:pt-7 lg:pt-8 overflow-hidden">
-      {/* Same decorative background artwork as WhyMLRIT — sits behind
-          the picture card in the cream margin around it, blending into
-          the header above via a fade so nav content stays readable. */}
-      <img
-        src="/vectors/whymlrit-background.svg"
-        alt=""
-        aria-hidden
-        className="absolute inset-0 w-full h-full object-cover pointer-events-none z-[0]"
-      />
+    // overflow-clip, not overflow-hidden: hidden makes the section a scroll
+    // container, which silently disables the sticky headline inside it.
+    <section
+      id={sectionDomId('home/hero')}
+      className="relative z-[2] bg-ink overflow-clip"
+      // Runs up behind the fixed header, which is transparent over the hero.
+      style={{ marginTop: 'calc(-1 * var(--header-h))' }}
+    >
+      {/* ── FULL-BLEED STACKED PANELS (utexas.edu style) ─────────
+          Two edge-to-edge photographs stacked vertically, no margins or
+          rounded corners. The headline block is pinned to the bottom of
+          the viewport and stays put while the photographs scroll past
+          behind it, then settles at the bottom of the second panel. */}
+      <div className="relative">
+        {/* utexas.edu curtain effect: each panel's media is position:fixed,
+            so it holds still against the viewport while the panel box
+            scrolls. clip-path on the panel (which, unlike overflow, does clip
+            fixed descendants) limits each media layer to its own panel, so
+            scrolling wipes the video in over the still picture, and then the
+            next section wipes in over the still video. */}
 
-      <div aria-hidden className="absolute inset-x-0 top-0 z-[0] pointer-events-none">
-
-        {/* Central hairline ruler with tick marks — extends across the top */}
-        <div className="hidden md:flex absolute inset-x-0 top-[14px] justify-center px-24">
-          <svg
-            className="w-full max-w-[540px] h-[8px] opacity-[0.28]"
-            viewBox="0 0 540 8"
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-          >
-            <line x1="0" y1="4" x2="540" y2="4" stroke="currentColor" strokeWidth="0.5" className="text-foreground" />
-            {[0, 60, 120, 180, 240, 300, 360, 420, 480, 540].map((x) => (
-              <line key={x} x1={x} y1="0" x2={x} y2="8" stroke="currentColor" strokeWidth="0.5" className="text-foreground" />
-            ))}
-            {/* accent tick in the centre in brand orange */}
-            <circle cx="270" cy="4" r="1.5" fill="var(--primary)" />
-          </svg>
-        </div>
-
-        {/* Small green dot cluster far-left, mirrors gold cluster far-right */}
-        <div className="hidden lg:flex absolute top-[14px] left-16 items-center gap-1">
-          <span className="w-1 h-1 rounded-full bg-secondary opacity-40" />
-          <span className="w-1 h-1 rounded-full bg-secondary opacity-25" />
-          <span className="w-1 h-1 rounded-full bg-secondary opacity-15" />
-        </div>
-        <div className="hidden lg:flex absolute top-[14px] right-16 items-center gap-1">
-          <span className="w-1 h-1 rounded-full bg-gold opacity-15" />
-          <span className="w-1 h-1 rounded-full bg-gold opacity-25" />
-          <span className="w-1 h-1 rounded-full bg-gold opacity-40" />
-        </div>
-      </div>
-      {/* Video preview lightbox — Masters-Union-style modal */}
-      <VideoLightbox
-        open={filmOpen}
-        onClose={() => setFilmOpen(false)}
-        src={filmSrc}
-        eyebrow="MLRIT · Campus Film"
-        title="Two decades of engineering in two minutes."
-        description="Founded in 2005 · Autonomous under UGC since 2015 · 11,000+ engineers and counting. A short film across the campus, the courts, the classrooms, and the people who built them."
-      />
-
-      {/* ── INSET HERO CARD ───────────────────────────────────
-          Fills the full remaining viewport height under the fixed
-          header. Cream margin only on the sides, rounded on all four
-          corners, extends into the section below via negative margin.
-          Layout is flex-column so headline/body/CTA never escape. */}
-      {/* z-[2] is CRITICAL: without it, the Stats section below (which
-          has z-[1] so it sits above the video's negative-margin overlap)
-          paints its cream background over the card's bottom 160px, and
-          the headline/body/CTA appear to sit on cream. Card must beat
-          Stats so its ink bg wins in the overlap zone. */}
-      <div
-        className="relative z-[2] mx-4 md:mx-6 lg:mx-8 h-[80vh] min-h-[480px] md:h-[calc(100vh-var(--header-h)+8rem)] md:min-h-[640px] overflow-hidden bg-ink rounded-[24px] md:rounded-[32px] shadow-[0_40px_100px_-30px_rgba(15,15,15,0.35)]"
-        style={{ marginBottom: 0 }}
-      >
-        {/* Background image — the campus facade. Static hero visual so
-            the moving campus film below gets to be the video moment. */}
-        <motion.img
-          src={posterSrc}
-          alt="MLR Institute of Technology main campus"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-
-        {/* Editorial gradient — absolute layer 1 */}
+        {/* Panel 1 — the campus facade (CMS-editable poster). */}
         <div
+          className="relative h-[85vh] min-h-[520px] md:h-screen md:min-h-[640px]"
+          style={{ clipPath: 'inset(0)' }}
+        >
+          <img
+            src={posterSrc}
+            alt="MLR Institute of Technology main campus"
+            className="fixed inset-0 w-full h-full object-cover"
+          />
+        </div>
+
+        {/* Panel 2 — the campus film (CMS-editable), revealed over the
+            picture as the first panel scrolls away. Poster shown until it plays. */}
+        <div className="relative h-screen min-h-[520px]" style={{ clipPath: 'inset(0)' }}>
+          <video
+            key={filmSrc}
+            src={filmSrc}
+            poster={posterSrc}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            aria-hidden
+            className="fixed inset-0 w-full h-full object-cover"
+          />
+        </div>
+
+        {/* Light legibility wash — UT keeps its photographs nearly clean,
+            so this only darkens the lower-left where the copy sits. */}
+        <div
+          aria-hidden
           className="absolute inset-0 z-[1] pointer-events-none"
           style={{
             background:
-              'linear-gradient(180deg, rgba(12,12,14,0.28) 0%, rgba(12,12,14,0) 30%, rgba(12,12,14,0.15) 60%, rgba(12,12,14,0.78) 100%),' +
-              'linear-gradient(90deg, rgba(12,12,14,0.55) 0%, rgba(12,12,14,0.15) 45%, rgba(12,12,14,0) 100%)',
+              'linear-gradient(90deg, rgba(12,12,14,0.5) 0%, rgba(12,12,14,0.18) 45%, rgba(12,12,14,0) 70%),' +
+              'linear-gradient(180deg, rgba(12,12,14,0.15) 0%, rgba(12,12,14,0) 20%, rgba(12,12,14,0) 70%, rgba(12,12,14,0.45) 100%)',
           }}
         />
 
-
-        {/* Content column — flex layout, guaranteed inside the card */}
-        <div className="relative z-[2] h-full flex flex-col">
-          {/* Spacer — pushes bottom content to the bottom of the card */}
-          <div className="flex-1 min-h-0" />
-
-          {/* Bottom content — headline, body, CTA. Deep pb on desktop so the
-              block lifts above the fold even though the card extends past
-              the viewport there for the overlap effect. Mobile's card is a
-              fixed 80vh with no overlap, so a small pb sits it right at
-              the bottom of the image instead. */}
+        {/* Copy layer spans both panels; the block inside is sticky to the
+            viewport bottom, so it keeps the same bottom-left placement as
+            before while the imagery moves underneath it. */}
+        <div className="absolute inset-0 z-[2] flex flex-col justify-end pointer-events-none">
           <motion.div
             initial="hidden"
             animate="show"
             variants={{ show: { transition: { staggerChildren: 0.14, delayChildren: 0.35 } } }}
-            className="px-6 md:px-12 lg:px-20 pb-8 md:pb-52 lg:pb-56"
+            className="sticky bottom-0 px-6 md:px-12 lg:px-20 pb-10 md:pb-16 lg:pb-20 pointer-events-auto"
           >
             <motion.h1
               variants={lineUp}
@@ -184,19 +141,24 @@ export default function Hero(props: HeroProps) {
               transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
               className="mt-6 md:mt-8"
             >
-              <p className="text-white/90 leading-[1.65] text-[1.08rem] md:text-[1.2rem] font-light max-w-[560px]">
+              <p
+                className="text-white leading-[1.6] text-[1.05rem] md:text-[1.2rem] font-normal max-w-[560px]"
+                style={{ textShadow: '1px 1px 2px rgba(0,0,0,0.35)' }}
+              >
                 {bodyText}
               </p>
 
               <div className="mt-7 md:mt-9 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <Link href="#programs" className="btn-precious">
-                  <span className="btn-precious__dot" aria-hidden />
+                <Link
+                  href="#programs"
+                  className="inline-flex items-center gap-2 rounded-full g2 bg-[#e85d04] text-white px-7 py-3.5 text-[0.8rem] font-bold uppercase tracking-[0.08em] shadow-[0_10px_28px_-10px_rgba(232,93,4,0.7)] hover:bg-[#c94f02] hover:-translate-y-[1px] transition-all duration-200"
+                >
                   Explore Programmes
-                  <ChevronRight className="w-3.5 h-3.5 opacity-80" />
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </Link>
                 <Link
                   href="/about"
-                  className="text-[0.85rem] font-medium text-white/75 hover:text-white transition-colors border-b border-white/25 hover:border-white/60 pb-0.5"
+                  className="inline-flex items-center gap-2 text-[0.8rem] font-bold uppercase tracking-[0.08em] text-white border-b-2 border-white/60 hover:border-white pb-1 transition-colors"
                 >
                   About the Institute
                 </Link>
@@ -205,55 +167,6 @@ export default function Hero(props: HeroProps) {
           </motion.div>
         </div>
 
-        {/* Floating video preview card — mastersunion.org style, scroll-driven.
-            Starts compact in the corner, grows and drifts inward as the user
-            scrolls through the hero, opens the lightbox on click. */}
-        <motion.button
-          type="button"
-          onClick={() => setFilmOpen(true)}
-          aria-label="Explore our campus — watch the film"
-          style={{
-            scale: previewScale,
-            x: previewX,
-            y: previewY,
-            transformOrigin: 'top right',
-          }}
-          className="hidden md:block group absolute right-5 md:right-8 top-[55%] md:top-[58%] z-[3] w-64 md:w-80 lg:w-[380px] rounded-2xl overflow-hidden bg-ink border border-white/12 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.7)] hover:border-white/30 hover:shadow-[0_36px_100px_-20px_rgba(0,0,0,0.8)] transition-[border-color,box-shadow] duration-300 will-change-transform"
-        >
-          <div className="relative aspect-video">
-            <video
-              key={filmSrc}
-              src={filmSrc}
-              autoPlay
-              muted
-              loop
-              playsInline
-              preload="metadata"
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-            {/* Bottom vignette for label legibility */}
-            <div
-              aria-hidden
-              className="absolute inset-x-0 bottom-0 h-[55%] pointer-events-none"
-              style={{
-                background:
-                  'linear-gradient(180deg, rgba(12,12,14,0) 0%, rgba(12,12,14,0.88) 100%)',
-              }}
-            />
-
-            {/* Label row */}
-            <div className="absolute inset-x-0 bottom-0 px-4 md:px-5 pb-4 md:pb-5 flex items-end justify-between gap-3">
-              <span className="editorial-eyebrow !text-white/90 !text-[0.62rem] md:!text-[0.7rem] leading-[1.2]">
-                Explore Our Campus
-              </span>
-              <span className="inline-flex flex-shrink-0 items-center justify-center w-8 h-8 md:w-10 md:h-10 rounded-full bg-white text-ink group-hover:bg-primary group-hover:text-white transition-colors duration-300">
-                <svg viewBox="0 0 12 14" className="w-3 h-3 md:w-3.5 md:h-3.5 fill-current translate-x-[1px]" aria-hidden>
-                  <path d="M0 0 L12 7 L0 14 Z" />
-                </svg>
-              </span>
-            </div>
-          </div>
-        </motion.button>
       </div>
     </section>
   );

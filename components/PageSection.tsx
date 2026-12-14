@@ -1,9 +1,9 @@
 // Generic light content section used by IQAC, Research and similar pages.
 import { ReactNode } from 'react';
 
-export function Section({ children, surface = false, id }: { children: ReactNode; surface?: boolean; id?: string }) {
+export function Section({ children, surface = false, id, compact = false }: { children: ReactNode; surface?: boolean; id?: string; compact?: boolean }) {
   return (
-    <section id={id} className={`${surface ? 'bg-cream-2' : 'bg-white'} py-8 md:py-20`}>
+    <section id={id} className={`${surface ? 'bg-cream-2' : 'bg-white'} ${compact ? 'py-5 md:py-8' : 'py-8 md:py-20'}`}>
       <div className="w-full px-4 md:px-10 lg:px-12">{children}</div>
     </section>
   );

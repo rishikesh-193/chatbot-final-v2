@@ -3,77 +3,26 @@
 import Link from 'next/link';
 import { useHideOnScroll } from '@/lib/useHideOnScroll';
 
-const IQAC_NAV = [
+// Only the Overview page has in-page sections; every other tab is a single
+// flat page with no quick nav. AQAR and NBA are reached from Reports and have
+// no tab of their own.
+const IQAC_NAV: { label: string; href: string; sections: { id: string; label: string }[] }[] = [
   {
     label: 'Overview',
     href: '/iqac',
     sections: [
-      { id: 'about',             label: 'About IQAC'          },
-      { id: 'vision-mission',    label: 'Vision & Mission'    },
-      { id: 'commitment',        label: 'Commitment to Quality' },
-      { id: 'quality-framework', label: 'Quality Framework'   },
+      { id: 'about',          label: 'About IQAC'       },
+      { id: 'vision-mission', label: 'Vision & Mission' },
+      { id: 'quality-policy', label: 'Quality Policy'   },
+      { id: 'functions',      label: 'Functions'        },
     ],
   },
-  {
-    label: 'Objectives',
-    href: '/iqac/objectives',
-    sections: [
-      { id: 'goals',          label: 'Strategic Goals' },
-      { id: 'quality-policy', label: 'Quality Policy'  },
-    ],
-  },
-  {
-    label: 'Functions',
-    href: '/iqac/functions',
-    sections: [
-      { id: 'functions',    label: 'Key Functions' },
-      { id: 'process-flow', label: 'Process Flow'  },
-    ],
-  },
-  {
-    label: 'IQAC Composition',
-    href: '/iqac/composition',
-    sections: [
-      { id: 'members',                 label: 'Members'                 },
-      { id: 'head-iqac',               label: 'Head IQAC'               },
-      { id: 'roles-responsibilities',  label: 'Roles & Responsibilities' },
-    ],
-  },
-  {
-    label: 'Quality Initiatives',
-    href: '/iqac/initiatives',
-    sections: [
-      { id: 'initiatives',      label: 'Major Initiatives'    },
-      { id: 'responsibilities', label: 'Key Responsibilities' },
-    ],
-  },
-  {
-    label: 'Reports & Documents',
-    href: '/iqac/reports',
-    sections: [
-      { id: 'aqar-reports',     label: 'AQAR Reports'     },
-      { id: 'minutes',          label: 'Minutes'           },
-      { id: 'audit-reports',    label: 'Audit Reports'     },
-      { id: 'policy-documents', label: 'Policy Documents'  },
-    ],
-  },
-  {
-    label: 'Best Practices',
-    href: '/iqac/best-practices',
-    sections: [
-      { id: 'best-practice-1', label: 'Best Practice 1' },
-      { id: 'best-practice-2', label: 'Best Practice 2' },
-      { id: 'best-practice-3', label: 'Best Practice 3' },
-    ],
-  },
-  {
-    label: 'Support',
-    href: '/iqac/contact',
-    sections: [
-      { id: 'contact',    label: 'Contact Details' },
-      { id: 'send-query', label: 'Send Query'       },
-    ],
-  },
+  { label: 'IQAC Composition', href: '/iqac/composition',     sections: [] },
+  { label: 'Best Practices',   href: '/iqac/best-practices',  sections: [] },
+  { label: 'Distinctiveness',  href: '/iqac/distinctiveness', sections: [] },
+  { label: 'Reports',          href: '/iqac/reports',         sections: [] },
+  { label: 'Feedback & SSS',   href: '/iqac/feedback',        sections: [] },
+  { label: 'Contact Us',       href: '/iqac/contact',         sections: [] },
 ];
 
 export default function IQACQuickNav({ active }: { active: string }) {

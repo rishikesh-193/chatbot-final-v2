@@ -84,7 +84,7 @@ export default async function FunctionsPage() {
         </aside>
         <div className="flex-1 min-w-0">
 
-          <Section id="functions">
+          <Section compact id="functions">
             <H2 italic="">{copy('keyFunctions', 'Key Functions')}</H2>
             <div className="mt-5 md:mt-8 flex flex-col gap-3">
               {FUNCTIONS.map((f, i) => (
@@ -100,7 +100,7 @@ export default async function FunctionsPage() {
             </div>
           </Section>
 
-          <Section id="process-flow">
+          <Section compact id="process-flow">
             <H2 italic="">{copy('iqacProcessFlow', 'IQAC Process Flow')}</H2>
             <Reveal preset="right">
               <p className="mt-4 text-muted leading-relaxed text-[1rem]">{copy('theIqacFollowsThe', 'The IQAC follows the')}<strong className="text-foreground">Plan–Do–Check–Act (PDCA)</strong>{copy('methodologyAndAlignsInstitutional', 'methodology and aligns institutional quality initiatives with the requirements of NAAC, NBA, AICTE, UGC, JNTUH, NIRF, AISHE, and other statutory and regulatory bodies.')}</p>

@@ -1,6 +1,7 @@
 
 import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
 import PageHeader from '@/components/PageHeader';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import { CERTIFICATIONS } from '@/lib/placements';
 import SideQuickNav from '@/components/SideQuickNav';
@@ -38,6 +39,7 @@ export default async function GlobalCertificationPage() {
         dek="AWS, Google, Microsoft, Cisco and NPTEL certifications embedded directly into the MLRIT curriculum."
         crumbs={[{ label: 'Home', href: '/' }, { label: 'Placements', href: '/placements/overview' }, { label: 'Global Certifications' }]}
         variant="green"
+        aside={<PlacementHeadContact />}
       />
       <PlacementsQuickNav active="/placements/global-certification" />
 

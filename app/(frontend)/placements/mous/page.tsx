@@ -4,6 +4,7 @@ import { getRows } from '@/lib/content/rows';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 import PageHeader from '@/components/PageHeader';
+import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import { type Mou, MOUS } from '@/lib/placements';
 import SideQuickNav from '@/components/SideQuickNav';
@@ -45,6 +46,7 @@ export default async function PlacementsMoUsPage() {
         dek="Formal industry engagements and Centres of Excellence powering hands-on learning at MLRIT."
         crumbs={[{ label: 'Home', href: '/' }, { label: 'Placements', href: '/placements/overview' }, { label: 'MoUs & Partnerships' }]}
         variant="green"
+        aside={<PlacementHeadContact />}
       />
       <PlacementsQuickNav active="/placements/mous" />
 
