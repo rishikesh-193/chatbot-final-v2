@@ -811,7 +811,12 @@ class ClubsResolver:
             header = f"**{cats_to_show[0]} Clubs & Societies at MLRIT:**"
         else:
             cats_to_show = ordered_cats
-            header = f"**Student Clubs & Societies at MLRIT ({len(clubs)} Active Clubs):**"
+            header = (
+                f"**Student Clubs & Societies at MLRIT ({len(clubs)} Active Clubs):**\n\n"
+                "MLRIT has technical, departmental, cultural, and social-service clubs — such as "
+                "[SCOPE](/campus/clubs/scope), [APEX](/campus/clubs/apex), and [CAME](/campus/clubs/came). "
+                "Are you interested in a particular club? Here's the overview by category:"
+            )
 
         sections: List[str] = [header]
         interactive_options: List[Dict[str, str]] = []
@@ -835,7 +840,9 @@ class ClubsResolver:
                 })
             sections.append("\n".join(bullets))
 
-        sections.append("Select any club below or ask about a specific club for activities, events, and joining details.")
+        sections.append(
+            "You can explore any of these on the [Clubs page](/campus/clubs), or ask about a specific club (like **SCOPE** or **APEX**) for its activities and joining details."
+        )
 
         source_url = (
             main_rec.url

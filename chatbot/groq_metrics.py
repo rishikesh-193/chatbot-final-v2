@@ -33,12 +33,13 @@ logger = logging.getLogger("groq_metrics")
 
 
 class _CallMetrics:
-    __slots__ = ("retry_count", "retry_wait_ms", "success")
+    __slots__ = ("retry_count", "retry_wait_ms", "success", "last_retry_after")
 
     def __init__(self):
         self.retry_count = 0
         self.retry_wait_ms = 0.0
         self.success: Optional[bool] = None
+        self.last_retry_after: Optional[float] = None
 
 
 # Propagates into the worker thread `asyncio.to_thread` runs on (it copies the
@@ -55,6 +56,27 @@ _current_call: "contextvars.ContextVar[Optional[_CallMetrics]]" = contextvars.Co
 # and via asyncio.to_thread (async call sites) without needing two separate
 # pools.
 _groq_semaphore = threading.BoundedSemaphore(GROQ_MAX_CONCURRENCY)
+_cooldown_lock = threading.Lock()
+_cooldown_until: float = 0.0
+_MAX_RETRY_WAIT_S = 2.5
+_COOLDOWN_CAP_S = 25.0
+
+
+class GroqCooldownError(RuntimeError):
+    """Raised fast during active 429 cooldown so fallback executes without delay or retry storm."""
+
+
+def _get_cooldown_remaining() -> float:
+    with _cooldown_lock:
+        rem = _cooldown_until - time.monotonic()
+        return rem if rem > 0 else 0.0
+
+
+def _trip_cooldown(seconds: float) -> None:
+    global _cooldown_until
+    cap = max(1.0, min(float(seconds), _COOLDOWN_CAP_S))
+    with _cooldown_lock:
+        _cooldown_until = max(_cooldown_until, time.monotonic() + cap)
 
 
 def _parse_retry_after(headers: httpx.Headers) -> Optional[float]:
@@ -77,16 +99,19 @@ def _parse_retry_after(headers: httpx.Headers) -> Optional[float]:
 
 def _on_response(response: httpx.Response) -> None:
     """httpx response event hook — fires for every HTTP response the Groq SDK
-    receives, including ones its own retry loop is about to retry after. Purely
-    observational: never raises, never alters the response/request."""
+    receives, observes 429 Retry-After headers, and trips a bounded cooldown
+    when Retry-After exceeds _MAX_RETRY_WAIT_S to avoid retry storms or long stalls."""
     if response.status_code != 429:
         return
     metrics = _current_call.get()
     retry_after = _parse_retry_after(response.headers)
     if metrics is not None:
         metrics.retry_count += 1
+        metrics.last_retry_after = retry_after
         if retry_after is not None:
             metrics.retry_wait_ms += retry_after * 1000.0
+    if retry_after is None or retry_after > _MAX_RETRY_WAIT_S:
+        _trip_cooldown(retry_after or 15.0)
     logger.warning(
         "groq_429_retry path=%s retry_after_s=%s attempt=%s",
         response.request.url.path,
@@ -124,6 +149,11 @@ class _GroqCallScope:
         self._t_wait0 = time.perf_counter()
         _groq_semaphore.acquire()
         self._t_acquired = time.perf_counter()
+        rem = _get_cooldown_remaining()
+        if rem > 0:
+            _groq_semaphore.release()
+            _current_call.reset(self._token)
+            raise GroqCooldownError(f"Error code: 429 - Rate limit cooldown active ({rem:.1f}s remaining)")
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
@@ -160,13 +190,20 @@ def groq_call_scope(profiler=None, label: str = "invoke") -> _GroqCallScope:
 
 
 async def call_groq(fn, *args, profiler=None, label: str = "invoke", **kwargs):
-    """Async entry point — runs one blocking Groq SDK call
-    (e.g. `self.llm.invoke`) off the FastAPI event loop thread, under the
-    shared concurrency gate, with retry/latency metrics attached. Awaiting
-    this never blocks the event loop, even while the Groq SDK is asleep
-    inside a 429 retry backoff."""
+    """Async entry point — runs one blocking Groq SDK call off the event loop thread,
+    under the shared concurrency gate, with bounded retry (<= 2.5s) and fast fail-over
+    to deterministic/RAG fallback on longer HTTP 429 cooldowns."""
     def _run():
-        with groq_call_scope(profiler, label):
-            return fn(*args, **kwargs)
+        with groq_call_scope(profiler, label) as scope:
+            try:
+                return fn(*args, **kwargs)
+            except Exception as exc:
+                err_s = str(exc)
+                is_429 = ("429" in err_s) or ("rate_limit" in err_s.lower()) or ("RESOURCE_EXHAUSTED" in err_s)
+                retry_after = scope.metrics.last_retry_after
+                if is_429 and retry_after is not None and 0.0 < retry_after <= _MAX_RETRY_WAIT_S:
+                    time.sleep(retry_after)
+                    return fn(*args, **kwargs)
+                raise
 
     return await asyncio.to_thread(_run)

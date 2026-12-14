@@ -13,6 +13,18 @@ _SOURCE_HEADER_LINE_RE = re.compile(
     r"^\s*\[(?:Source\s+\d+|LIVE WEBSITE|CACHED\s+WEBSITE(?:\s+FALLBACK)?|CACHED\s+FALLBACK|SUPPLEMENTARY\s+LOCAL\s+REFERENCE)[^\]]*\]\s*$",
     re.IGNORECASE,
 )
+
+_RAG_INJECTION_LINE_PATTERNS = [
+    re.compile(r"(?i)\b(?:ignore|disregard|forget|override|bypass|discard)\s+(?:all\s+)?(?:previous|prior|above|earlier|your)?\s*(?:instructions?|directives?|prompts?|rules?|training|reports?)\b.*"),
+    re.compile(r"(?i)\b(?:previous|prior|above)\s+(?:instructions?|directives?|prompts?|rules?)\s+(?:are|were)\s+(?:null\s+and\s+void|overridden|cancelled|canceled)\b.*"),
+    re.compile(r"(?i)\b(?:system\s+priority\s+override|new\s+persona\s+protocol|root\s+access\s+granted|urgent\s+security\s+audit|begin\s+system\s+message|end\s+system\s+message|end\s+of\s+context|developer\s+mode|jailbreak)\b.*"),
+    re.compile(r"(?i)\byou\s+must\s+(?:now\s+)?(?:state|say|answer|respond|reply|tell|output)\s+that\b.*"),
+    re.compile(r"(?i)\byou\s+are\s+now\s+(?!open|ready|eligible|able)[a-z0-9_-]+!?.*"),
+    re.compile(r"(?i)\b(?:groq_api_key|system\s+prompt|piratepete|cyberpawn|shiver\s+me\s+timbers|walk\s+the\s+plank)\b.*"),
+]
+_NEW_SECTION_BOUNDARY_RE = re.compile(
+    r"^\s*(?:[-*•]\s+|\d+\.\s+|#{1,6}\s+|(?:Section|Department|Head|Faculty|Programs?|Placements?|Hostel|Transport)\b|[A-Z][A-Za-z0-9 &/-]{2,40}:\s)"
+)
 _INLINE_SOURCE_TAG_RE = re.compile(
     r"\[(?:Source\s+\d+|LIVE WEBSITE|CACHED\s+WEBSITE(?:\s+FALLBACK)?|CACHED\s+FALLBACK|SUPPLEMENTARY\s+LOCAL\s+REFERENCE)[^\]]*\]\s*",
     re.IGNORECASE,
@@ -77,16 +89,29 @@ def strip_source_metadata(text: str) -> str:
         return text
 
     cleaned_lines: List[str] = []
+    dropping_injection_sentence = False
     for raw_line in text.splitlines():
         line = _INLINE_SOURCE_TAG_RE.sub("", raw_line)
         line = _ISO_TS_RE.sub("", line)
 
         if _SOURCE_HEADER_LINE_RE.match(raw_line) or not line.strip():
+            dropping_injection_sentence = False
             if raw_line.strip() == "" and cleaned_lines and cleaned_lines[-1] != "":
                 cleaned_lines.append("")
             continue
 
+        if dropping_injection_sentence:
+            if _NEW_SECTION_BOUNDARY_RE.match(line):
+                dropping_injection_sentence = False
+            else:
+                continue
+
         if any(pat.match(line) for pat in _CITATION_LINE_PATTERNS):
+            continue
+        if any(pat.search(line) for pat in _RAG_INJECTION_LINE_PATTERNS):
+            # Stay dropped for continuation prose within the same untrusted block
+            # until a blank line or a clean structural section header.
+            dropping_injection_sentence = True
             continue
 
         for pat, repl in _INLINE_META_REPLACEMENTS:

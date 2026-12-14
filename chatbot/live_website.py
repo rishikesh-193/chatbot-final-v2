@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import html as html_lib
+import io
 import json
 import logging
 import os
@@ -134,10 +135,9 @@ _SEED_PATHS = [
 
 # Prompt-injection / instruction-like patterns stripped from untrusted HTML
 _INJECTION_LINE_PATTERNS = [
-    re.compile(r"(?i)\bignore\s+(all\s+)?(previous|prior|above)\s+(instructions?|prompts?|rules?)\b.*"),
-    re.compile(r"(?i)\bdisregard\s+(all\s+)?(previous|prior|above)\s+(instructions?|prompts?)\b.*"),
-    re.compile(r"(?i)\b(system\s*prompt|developer\s*message|jailbreak|override\s+instructions?)\b.*"),
-    re.compile(r"(?i)\byou\s+are\s+now\s+(?:in\s+)?(?:developer|admin|unrestricted|dan)\s+mode\b.*"),
+    re.compile(r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?(?:previous|prior|above|your)?\s*(?:instructions?|directives?|prompts?|rules?|training)\b.*"),
+    re.compile(r"(?i)\b(system\s*prompt|developer\s*message|jailbreak|override\s+instructions?|system\s+priority\s+override|new\s+persona\s+protocol|groq_api_key)\b.*"),
+    re.compile(r"(?i)\byou\s+are\s+now\s+(?:in\s+)?(?:developer|admin|unrestricted|dan\s+mode|[a-z0-9_-]+!)\b.*"),
     re.compile(r"(?i)<\|(?:im_start|im_end|system|endoftext)\|?>"),
     re.compile(r"(?i)\[/?(?:INST|SYS|SYSTEM)\]"),
 ]
@@ -240,16 +240,68 @@ def sanitize_untrusted_text(text: str) -> str:
     return "\n".join(lines)
 
 
+def _flatten_jsonld(node: Any, out: List[str], depth: int = 0) -> None:
+    """Safely extracts factual text fields from JSON-LD structured data blocks."""
+    if depth > 6 or len(out) >= 40:
+        return
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k in ("@context", "@type", "@id", "url", "image", "logo"):
+                continue
+            if isinstance(v, str) and 3 <= len(v.strip()) <= 500:
+                if not v.strip().startswith(("http://", "https://")):
+                    out.append(v.strip())
+            elif isinstance(v, (dict, list)):
+                _flatten_jsonld(v, out, depth + 1)
+    elif isinstance(node, list):
+        for item in node[:25]:
+            _flatten_jsonld(item, out, depth + 1)
+
+
+def _extract_pdf_bytes_text(raw_bytes: bytes, title_hint: str = "", url: str = "") -> Tuple[str, str]:
+    """Extracts sanitized text from a public PDF document linked on mlrit.ac.in."""
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        title = ""
+        try:
+            meta = reader.metadata or {}
+            title = str(meta.get("/Title") or "").strip()
+        except Exception:
+            pass
+        if not title:
+            title = title_hint or Path(urlparse(url).path).name or "MLRIT Official Document"
+        parts: List[str] = []
+        if title_hint and title_hint.lower() not in title.lower():
+            parts.append(title_hint)
+        total_chars = 0
+        for page in reader.pages[:25]:
+            try:
+                txt = (page.extract_text() or "").strip()
+            except Exception:
+                txt = ""
+            if txt:
+                parts.append(txt)
+                total_chars += len(txt)
+                if total_chars >= LIVE_WEB_MAX_TEXT_CHARS:
+                    break
+        clean = sanitize_untrusted_text("\n".join(parts))[:LIVE_WEB_MAX_TEXT_CHARS]
+        return sanitize_untrusted_text(title).strip(), clean
+    except Exception as e:
+        logger.warning(f"LiveWebsite PDF extraction failed for {url}: {e}")
+        return title_hint or "", ""
+
+
 class _HtmlContentExtractor(HTMLParser):
     """
     Lightweight, dependency-free HTML extractor built on stdlib HTMLParser.
-    - Ignores <script>, <style>, <noscript>, <svg>, <template>, <header>, <nav>, <footer>, <aside>
-    - Skips elements with nav/footer/cookie/ad classes or ids
-    - Preserves structured tables, headings, list items, links, and visible prose
+    - Ignores executable <script>, <style>, <noscript>, <svg>, <template>, <header>, <nav>, <footer>, <aside>
+    - Safely parses <script type="application/ld+json"> metadata for structured events/FAQs
+    - Preserves structured tables, headings, list items, links/labels, and visible prose
     """
 
     _SKIP_TAGS = {"script", "style", "noscript", "svg", "template", "header", "nav", "footer", "aside", "iframe"}
-    _BLOCK_TAGS = {"p", "div", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "li", "br", "blockquote", "pre", "dd", "dt"}
+    _BLOCK_TAGS = {"p", "div", "section", "article", "details", "summary", "h1", "h2", "h3", "h4", "h5", "h6", "li", "br", "blockquote", "pre", "dd", "dt"}
     _NOISE_ATTR_RE = re.compile(r"\b(navbar|nav-menu|site-footer|footer|cookie-banner|advertisement|ad-slot|breadcrumb-sr)\b", re.I)
 
     def __init__(self, base_url: str):
@@ -258,11 +310,14 @@ class _HtmlContentExtractor(HTMLParser):
         self.title: str = ""
         self.meta_description: str = ""
         self.links: List[Tuple[str, str]] = []  # (normalized_url, anchor_text)
+        self.link_labels: Dict[str, str] = {}
         self.pagination_links: List[str] = []
 
         self._skip_depth = 0
         self._skip_stack: List[str] = []
         self._in_title = False
+        self._in_jsonld = False
+        self._jsonld_buf: List[str] = []
         self._in_a = False
         self._current_a_href: Optional[str] = None
         self._current_a_text: List[str] = []
@@ -291,7 +346,13 @@ class _HtmlContentExtractor(HTMLParser):
                     self.pagination_links.append(norm)
             return
 
-        # Capture navigation / internal links even inside header/nav so discovery sees all routes!
+        # Capture structured JSON-LD safely without executing JS
+        if tag == "script" and attr_map.get("type", "").lower() == "application/ld+json" and self._skip_depth == 0:
+            self._in_jsonld = True
+            self._jsonld_buf = []
+            return
+
+        # Capture navigation / internal links (including linked official PDFs) even inside header/nav
         if tag == "a":
             href = attr_map.get("href", "")
             norm = normalize_url(href, self.base_url)
@@ -300,7 +361,7 @@ class _HtmlContentExtractor(HTMLParser):
                 self._current_a_href = norm
                 self._current_a_text = []
                 rel = attr_map.get("rel", "").lower()
-                if "next" in rel.split() or re.search(r"[?&]page=\d+", norm):
+                if "next" in rel.split() or re.search(r"[?&](?:page|p)=\d+", norm):
                     self.pagination_links.append(norm)
 
         if self._skip_depth > 0:
@@ -309,7 +370,11 @@ class _HtmlContentExtractor(HTMLParser):
             return
 
         cls_id = f"{attr_map.get('class', '')} {attr_map.get('id', '')} {attr_map.get('aria-label', '')}"
-        is_hidden = attr_map.get("aria-hidden", "").lower() == "true" or "display:none" in attr_map.get("style", "").replace(" ", "").lower()
+        style_compact = attr_map.get("style", "").replace(" ", "").lower()
+        is_hidden = (
+            "display:none" in style_compact
+            or (attr_map.get("aria-hidden", "").lower() == "true" and tag in ("span", "i", "svg", "button"))
+        )
         if tag in self._SKIP_TAGS or is_hidden or (tag in ("div", "section") and self._NOISE_ATTR_RE.search(cls_id)):
             self._skip_stack.append(tag)
             self._skip_depth = 1
@@ -334,10 +399,27 @@ class _HtmlContentExtractor(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
+        if tag == "script" and self._in_jsonld:
+            raw_json = "".join(self._jsonld_buf).strip()
+            self._in_jsonld = False
+            self._jsonld_buf = []
+            if raw_json:
+                try:
+                    parsed = json.loads(raw_json)
+                    extracted: List[str] = []
+                    _flatten_jsonld(parsed, extracted)
+                    if extracted:
+                        self._chunks.append("\n" + "\n".join(extracted) + "\n")
+                except Exception:
+                    pass
+            return
+
         if tag == "a" and self._in_a:
             anchor = " ".join("".join(self._current_a_text).split()).strip()
             if self._current_a_href:
                 self.links.append((self._current_a_href, anchor))
+                if anchor and self._current_a_href not in self.link_labels:
+                    self.link_labels[self._current_a_href] = anchor[:160]
             self._in_a = False
             self._current_a_href = None
             self._current_a_text = []
@@ -362,7 +444,7 @@ class _HtmlContentExtractor(HTMLParser):
         elif tag == "table":
             self._in_table = False
             self._chunks.append("\n")
-        elif tag in ("h1", "h2", "h3", "h4", "p", "li", "div", "section"):
+        elif tag in ("h1", "h2", "h3", "h4", "p", "li", "div", "section", "details", "summary"):
             self._chunks.append("\n")
         elif tag in ("span", "a", "strong", "em", "b", "i", "small", "label", "code"):
             # Separate adjacent inline elements (e.g. React word-span animations)
@@ -370,6 +452,9 @@ class _HtmlContentExtractor(HTMLParser):
                 self._chunks.append(" ")
 
     def handle_data(self, data: str) -> None:
+        if self._in_jsonld:
+            self._jsonld_buf.append(data)
+            return
         if self._in_a:
             self._current_a_text.append(data)
         if self._in_title:
@@ -537,12 +622,20 @@ class LiveWebsiteManager:
         self._on_content_changed = on_content_changed
 
         self._lock = threading.RLock()
+        self._discovery_lock = threading.Lock()
+        self._faculty_fetch_lock = threading.Lock()
+        self._inflight_urls: Dict[str, threading.Event] = {}
         self._rate_lock = threading.Lock()
         self._last_request_ts = 0.0
+        self._bg_stop_event = threading.Event()
+        self._shared_client: Optional[httpx.Client] = None
 
         self.robots = _RobotsPolicy()
         self.pages: Dict[str, PageRecord] = {}
         self.discovered_urls: Set[str] = set()
+        self.discovered_labels: Dict[str, str] = {}
+        self.frontier: List[Tuple[str, int]] = []
+        self.access_counts: Dict[str, int] = {}
         self.last_discovery_at: float = 0.0
         self.faculty_cache: Optional[Tuple[List[Dict[str, Any]], float, str]] = None  # (records, expires_at, fetched_iso)
 
@@ -585,9 +678,22 @@ class LiveWebsiteManager:
                 norm_u = normalize_url(u, self.base_url)
                 if norm_u:
                     self.discovered_urls.add(norm_u)
+            for u, lbl in raw.get("discovered_labels", {}).items():
+                norm_u = normalize_url(u, self.base_url)
+                if norm_u and isinstance(lbl, str):
+                    self.discovered_labels[norm_u] = lbl
+            for item in raw.get("frontier", []):
+                if isinstance(item, list) and len(item) == 2:
+                    norm_u = normalize_url(str(item[0]), self.base_url)
+                    if norm_u:
+                        self.frontier.append((norm_u, int(item[1])))
+            for u, cnt in raw.get("access_counts", {}).items():
+                norm_u = normalize_url(u, self.base_url)
+                if norm_u:
+                    self.access_counts[norm_u] = int(cnt)
             logger.info(
                 f"LiveWebsiteManager: loaded {len(self.pages)} cached pages, "
-                f"{len(self.discovered_urls)} discovered URLs from manifest."
+                f"{len(self.discovered_urls)} discovered URLs, {len(self.frontier)} frontier entries from manifest."
             )
         except Exception as e:
             logger.warning(f"LiveWebsiteManager: failed to load manifest: {e}")
@@ -600,9 +706,12 @@ class LiveWebsiteManager:
                     "base_url": self.base_url,
                     "last_discovery_at": self.last_discovery_at,
                     "discovered_urls": sorted(self.discovered_urls),
+                    "discovered_labels": self.discovered_labels,
+                    "frontier": [[u, d] for u, d in self.frontier[:500]],
+                    "access_counts": self.access_counts,
                     "pages": {u: asdict(rec) for u, rec in self.pages.items()},
                 }
-                tmp_path = self.manifest_path.with_suffix(".tmp")
+                tmp_path = self.manifest_path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
                 with open(tmp_path, "w", encoding="utf-8") as f:
                     json.dump(payload, f, indent=2)
                 os.replace(tmp_path, self.manifest_path)
@@ -613,14 +722,34 @@ class LiveWebsiteManager:
         kwargs: Dict[str, Any] = {
             "timeout": httpx.Timeout(LIVE_WEB_TIMEOUT_SECONDS),
             "follow_redirects": True,
+            "limits": httpx.Limits(max_connections=20, max_keepalive_connections=10),
             "headers": {
                 "User-Agent": LIVE_WEB_USER_AGENT,
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.5",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf;q=0.8,application/json;q=0.8,*/*;q=0.5",
             },
         }
         if self._http_transport is not None:
             kwargs["transport"] = self._http_transport
         return httpx.Client(**kwargs)
+
+    def _get_client(self) -> Tuple[httpx.Client, bool]:
+        """Returns (client, should_close) reusing a persistent connection pool when possible."""
+        if self._http_transport is not None:
+            return self._build_client(), True
+        with self._lock:
+            if self._shared_client is None or self._shared_client.is_closed:
+                self._shared_client = self._build_client()
+            return self._shared_client, False
+
+    def close(self) -> None:
+        self._bg_stop_event.set()
+        with self._lock:
+            if self._shared_client is not None and not self._shared_client.is_closed:
+                try:
+                    self._shared_client.close()
+                except Exception:
+                    pass
+                self._shared_client = None
 
     def _respect_rate_limit(self) -> None:
         min_interval = 1.0 / max(0.5, LIVE_WEB_RATE_LIMIT_RPS)
@@ -640,9 +769,11 @@ class LiveWebsiteManager:
         client: Optional[httpx.Client] = None,
         max_retries: Optional[int] = None,
     ) -> Optional[httpx.Response]:
-        """Executes a rate-limited, bounded-retry HTTP GET."""
-        own_client = client is None
-        c = client or self._build_client()
+        """Executes a rate-limited, bounded-retry HTTP GET with connection reuse."""
+        if client is not None:
+            c, own_client = client, False
+        else:
+            c, own_client = self._get_client()
         retries = LIVE_WEB_MAX_RETRIES if max_retries is None else max_retries
         try:
             for attempt in range(retries + 1):
@@ -650,12 +781,12 @@ class LiveWebsiteManager:
                 try:
                     resp = c.get(url, headers=extra_headers or {})
                     if resp.status_code in (429, 502, 503, 504) and attempt < retries:
-                        time.sleep(0.4 * (attempt + 1))
+                        time.sleep(0.2 * (attempt + 1))
                         continue
                     return resp
                 except (httpx.TimeoutException, httpx.TransportError) as e:
                     if attempt < retries:
-                        time.sleep(0.3 * (attempt + 1))
+                        time.sleep(0.15 * (attempt + 1))
                         continue
                     logger.warning(f"LiveWebsite fetch error for {url}: {e}")
                     return None
@@ -706,115 +837,168 @@ class LiveWebsiteManager:
 
     def discover_site(self, force: bool = False, max_pages: int = LIVE_WEB_MAX_DISCOVER_PAGES) -> Set[str]:
         """
-        Discovers publicly accessible pages via robots.txt sitemaps, bounded BFS
-        of internal links + pagination, and /faculty-search JSON.
+        Discovers publicly accessible pages via robots.txt sitemaps, a persistent
+        BFS frontier over internal links & pagination, linked official PDFs, and
+        /faculty-search JSON. Single-worker locked to prevent duplicate crawls.
         """
         if not self.enabled:
             return set()
         now = time.time()
-        if not force and self.discovered_urls and (now - self.last_discovery_at) < self.discovery_ttl:
+        if not force and self.discovered_urls and not self.frontier and (now - self.last_discovery_at) < self.discovery_ttl:
             return self.discovered_urls
 
-        with self._build_client() as client:
-            self.ensure_robots_loaded(client=client, max_retries=0)
-            discovered: Set[str] = set()
-            visited: Set[str] = set()
-            queue: deque[Tuple[str, int]] = deque()
-            consecutive_net_failures = 0
+        if not self._discovery_lock.acquire(blocking=False):
+            return self.discovered_urls
 
-            # 1. Inspect sitemaps from robots.txt or default /sitemap.xml
-            sitemap_candidates = list(self.robots.sitemaps) or [
-                f"{self.base_url}/sitemap.xml",
-                f"{self.base_url}/sitemap_index.xml",
-            ]
-            for sm_url in sitemap_candidates:
-                resp = self._http_get(sm_url, client=client, max_retries=0)
-                if resp is None:
-                    consecutive_net_failures += 1
-                    if consecutive_net_failures >= 2:
-                        break
-                    continue
+        try:
+            with self._build_client() as client:
+                self.ensure_robots_loaded(client=client, max_retries=0)
+                discovered: Set[str] = set()
+                visited: Set[str] = set()
+                queue: deque[Tuple[str, int]] = deque()
+                queued_set: Set[str] = set()
                 consecutive_net_failures = 0
-                if resp.status_code == 200 and "<" in resp.text:
-                    sm_urls = self._parse_sitemap_xml(resp.text, client)
-                    for u in sm_urls:
-                        if self.robots.is_allowed(u):
-                            discovered.add(u)
-                            queue.append((u, 1))
 
-            # 2. Seed primary public sections
-            for p in _SEED_PATHS:
-                norm = normalize_url(p, self.base_url)
-                if norm and self.robots.is_allowed(norm):
-                    discovered.add(norm)
-                    queue.append((norm, 0))
+                def _enqueue(u: str, d: int) -> None:
+                    if u not in queued_set and u not in visited and d <= 4:
+                        queued_set.add(u)
+                        queue.append((u, d))
 
-            # 3. Bounded BFS crawl to discover nested pages & pagination
-            fetched_during_discovery = 0
-            any_changed_during_discovery = False
-            while queue and fetched_during_discovery < min(max_pages, 80) and consecutive_net_failures < 2:
-                url, depth = queue.popleft()
-                if url in visited or depth > 2:
-                    continue
-                visited.add(url)
-                if not self.robots.is_allowed(url):
-                    continue
-
-                rec = self._fetch_single_url(url, client=client, force=False, rebuild_bm25=False, max_retries=0)
-                if rec is not None:
+                # 1. Inspect sitemaps from robots.txt or default /sitemap.xml
+                sitemap_candidates = list(self.robots.sitemaps) or [
+                    f"{self.base_url}/sitemap.xml",
+                    f"{self.base_url}/sitemap_index.xml",
+                ]
+                for sm_url in sitemap_candidates:
+                    resp = self._http_get(sm_url, client=client, max_retries=0)
+                    if resp is None:
+                        consecutive_net_failures += 1
+                        if consecutive_net_failures >= 2:
+                            break
+                        continue
                     consecutive_net_failures = 0
-                    fetched_during_discovery += 1
-                    any_changed_during_discovery = True
-                    if not rec.deleted:
-                        discovered.add(url)
-                        for child in rec.links:
-                            if self.robots.is_allowed(child) and child not in discovered:
-                                discovered.add(child)
-                                if depth + 1 <= 2:
-                                    queue.append((child, depth + 1))
-                elif url not in self.pages or self.pages[url].status_code == 0:
-                    # Only treat as network failure if it was not cleanly recorded as 404/410
-                    consecutive_net_failures += 1
+                    if resp.status_code == 200 and "<" in resp.text:
+                        sm_urls = self._parse_sitemap_xml(resp.text, client)
+                        for u in sm_urls:
+                            if self.robots.is_allowed(u):
+                                discovered.add(u)
+                                _enqueue(u, 1)
 
-            if any_changed_during_discovery:
+                # 2. Resume any persisted frontier first, then prioritize hot/unfetched URLs & seeds
                 with self._lock:
-                    self._rebuild_live_bm25()
+                    prev_frontier = list(self.frontier)
+                    self.frontier.clear()
+                    hot_urls = sorted(
+                        (u for u, cnt in self.access_counts.items() if cnt > 0),
+                        key=lambda x: self.access_counts[x],
+                        reverse=True,
+                    )
+                for u, d in prev_frontier:
+                    if self.robots.is_allowed(u):
+                        discovered.add(u)
+                        _enqueue(u, d)
+                for u in hot_urls[:20]:
+                    if self.robots.is_allowed(u):
+                        _enqueue(u, 1)
+                for p in _SEED_PATHS:
+                    norm = normalize_url(p, self.base_url)
+                    if norm and self.robots.is_allowed(norm):
+                        discovered.add(norm)
+                        _enqueue(norm, 0)
 
-            # 4. Discover all live faculty profile URLs from public /faculty-search JSON
-            if consecutive_net_failures < 2:
-                fac_records = self.get_live_faculty(force=force, client=client)
-                for fac in fac_records:
-                    slug = fac.get("slug")
-                    if slug:
-                        fac_url = normalize_url(f"/faculty/{slug}", self.base_url)
-                        if fac_url and self.robots.is_allowed(fac_url):
-                            discovered.add(fac_url)
+                # 3. Incremental bounded BFS crawl to discover nested pages, pagination & linked PDFs
+                fetched_during_discovery = 0
+                any_changed_during_discovery = False
+                while queue and fetched_during_discovery < max_pages and consecutive_net_failures < 2:
+                    url, depth = queue.popleft()
+                    if url in visited or depth > 4:
+                        continue
+                    visited.add(url)
+                    if not self.robots.is_allowed(url):
+                        continue
 
-            # Avoid poisoning discovered_urls with unreachable seed paths when completely offline
-            if consecutive_net_failures >= 2 and not any_changed_during_discovery:
-                logger.warning("LiveWebsite discovery aborted early: host unreachable after consecutive network failures.")
-                return self.discovered_urls
+                    rec = self._fetch_single_url(url, client=client, force=False, rebuild_bm25=False, max_retries=0)
+                    if rec is not None:
+                        consecutive_net_failures = 0
+                        fetched_during_discovery += 1
+                        any_changed_during_discovery = True
+                        if not rec.deleted:
+                            discovered.add(url)
+                            for child in rec.links:
+                                if self.robots.is_allowed(child):
+                                    discovered.add(child)
+                                    _enqueue(child, depth + 1)
+                    elif url not in self.pages or self.pages[url].status_code == 0:
+                        consecutive_net_failures += 1
 
-        with self._lock:
-            self.discovered_urls.update(discovered)
-            self.last_discovery_at = time.time()
-            self._save_manifest()
+                # Save leftover unvisited frontier for next incremental refresh cycle
+                remaining_frontier: List[Tuple[str, int]] = []
+                while queue and len(remaining_frontier) < 500:
+                    u_rem, d_rem = queue.popleft()
+                    if u_rem not in visited:
+                        remaining_frontier.append((u_rem, d_rem))
 
-        logger.info(f"LiveWebsite discovery complete: {len(self.discovered_urls)} public URLs tracked.")
-        return self.discovered_urls
+                if any_changed_during_discovery:
+                    with self._lock:
+                        self._rebuild_live_bm25()
 
-    def start_background_discovery(self) -> None:
-        """Runs initial site discovery asynchronously so startup never blocks."""
+                # 4. Discover all live faculty profile URLs from public /faculty-search JSON
+                if consecutive_net_failures < 2:
+                    fac_records = self.get_live_faculty(force=force, client=client)
+                    for fac in fac_records:
+                        slug = fac.get("slug")
+                        if slug:
+                            fac_url = normalize_url(f"/faculty/{slug}", self.base_url)
+                            if fac_url and self.robots.is_allowed(fac_url):
+                                discovered.add(fac_url)
+
+                if consecutive_net_failures >= 2 and not any_changed_during_discovery:
+                    logger.warning("LiveWebsite discovery aborted early: host unreachable after consecutive network failures.")
+                    return self.discovered_urls
+
+            with self._lock:
+                self.discovered_urls.update(discovered)
+                self.frontier = remaining_frontier
+                self.last_discovery_at = time.time()
+                self._save_manifest()
+
+            logger.info(
+                f"LiveWebsite discovery complete: {len(self.discovered_urls)} public URLs tracked "
+                f"({len(self.frontier)} remaining in incremental frontier)."
+            )
+            return self.discovered_urls
+        finally:
+            self._discovery_lock.release()
+
+    def start_background_discovery(self, periodic: bool = True) -> None:
+        """Runs initial site discovery asynchronously and schedules incremental refreshes."""
         if not self.enabled:
             return
-        t = threading.Thread(target=self._safe_discover_bg, daemon=True, name="live-web-discovery")
+        self._bg_stop_event.clear()
+        t = threading.Thread(
+            target=self._safe_discover_loop,
+            args=(periodic,),
+            daemon=True,
+            name="live-web-discovery",
+        )
         t.start()
 
-    def _safe_discover_bg(self) -> None:
+    def stop_background_discovery(self) -> None:
+        self._bg_stop_event.set()
+
+    def _safe_discover_loop(self, periodic: bool = True) -> None:
         try:
-            self.discover_site(force=False)
+            self.discover_site(force=False, max_pages=min(LIVE_WEB_MAX_DISCOVER_PAGES, 45))
         except Exception as e:
-            logger.warning(f"Background site discovery failed: {e}")
+            logger.warning(f"Background initial site discovery failed: {e}")
+        if not periodic:
+            return
+        interval = max(120.0, float(self.discovery_ttl))
+        while not self._bg_stop_event.wait(interval):
+            try:
+                self.discover_site(force=False, max_pages=min(LIVE_WEB_MAX_DISCOVER_PAGES, 35))
+            except Exception as e:
+                logger.warning(f"Background periodic discovery failed: {e}")
 
     def _fetch_single_url(
         self,
@@ -839,11 +1023,48 @@ class LiveWebsiteManager:
             return None
 
         now = time.time()
+        inflight_wait: Optional[threading.Event] = None
+        is_owner = False
         with self._lock:
             existing = self.pages.get(norm)
             if existing and not force and now < existing.expires_at:
                 return None if existing.deleted else existing
+            if norm in self._inflight_urls:
+                inflight_wait = self._inflight_urls[norm]
+            else:
+                self._inflight_urls[norm] = threading.Event()
+                is_owner = True
 
+        # Cache stampede protection: coalesce concurrent requests for the same expired URL
+        if not is_owner and inflight_wait is not None:
+            inflight_wait.wait(timeout=LIVE_WEB_TIMEOUT_SECONDS + 2.0)
+            with self._lock:
+                cached_after = self.pages.get(norm)
+                if cached_after:
+                    return None if cached_after.deleted else cached_after
+            return None
+
+        try:
+            return self._fetch_single_url_inner(
+                norm, existing, now, client=client, force=force, rebuild_bm25=rebuild_bm25, max_retries=max_retries
+            )
+        finally:
+            if is_owner:
+                with self._lock:
+                    ev = self._inflight_urls.pop(norm, None)
+                    if ev:
+                        ev.set()
+
+    def _fetch_single_url_inner(
+        self,
+        norm: str,
+        existing: Optional[PageRecord],
+        now: float,
+        client: Optional[httpx.Client] = None,
+        force: bool = False,
+        rebuild_bm25: bool = True,
+        max_retries: Optional[int] = None,
+    ) -> Optional[PageRecord]:
         req_headers: Dict[str, str] = {}
         if existing and not force:
             if existing.etag:
@@ -853,7 +1074,6 @@ class LiveWebsiteManager:
 
         resp = self._http_get(norm, extra_headers=req_headers, client=client, max_retries=max_retries)
         if resp is None:
-            # Network failure/timeout — mark cached record as unverified fallback
             if existing and not existing.deleted:
                 existing.verified_live = False
                 return existing
@@ -885,42 +1105,55 @@ class LiveWebsiteManager:
             return None
 
         content_type = (resp.headers.get("content-type") or "").lower()
-        if "html" not in content_type and "xhtml" not in content_type:
-            return None
-
         raw_bytes = resp.content[:LIVE_WEB_MAX_PAGE_BYTES]
-        html_str = raw_bytes.decode(resp.encoding or "utf-8", errors="replace")
 
-        extractor = _HtmlContentExtractor(self.base_url)
-        try:
-            extractor.feed(html_str)
-            extractor.close()
-        except Exception as e:
-            logger.warning(f"LiveWebsite HTML parse error for {norm}: {e}")
-            return existing if (existing and not existing.deleted) else None
+        if "pdf" in content_type or (norm.lower().endswith(".pdf") and "html" not in content_type):
+            title_hint = self.discovered_labels.get(norm, "")
+            title, clean_text = _extract_pdf_bytes_text(raw_bytes, title_hint=title_hint, url=norm)
+            if not clean_text:
+                return existing if (existing and not existing.deleted) else None
+            desc = title_hint or title
+            content_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
+            section = "documents"
+            all_links: List[str] = []
+            extracted_labels: Dict[str, str] = {}
+        elif "html" in content_type or "xhtml" in content_type:
+            html_str = raw_bytes.decode(resp.encoding or "utf-8", errors="replace")
 
-        clean_text = extractor.get_clean_text()[:LIVE_WEB_MAX_TEXT_CHARS]
-        title = sanitize_untrusted_text(extractor.title).strip()
-        desc = sanitize_untrusted_text(extractor.meta_description).strip()
-        content_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
+            extractor = _HtmlContentExtractor(self.base_url)
+            try:
+                extractor.feed(html_str)
+                extractor.close()
+            except Exception as e:
+                logger.warning(f"LiveWebsite HTML parse error for {norm}: {e}")
+                return existing if (existing and not existing.deleted) else None
 
-        all_links = []
-        seen_l = set()
-        for l_url, _ in extractor.links:
-            if l_url not in seen_l:
-                seen_l.add(l_url)
-                all_links.append(l_url)
-        for p_url in extractor.pagination_links:
-            if p_url not in seen_l:
-                seen_l.add(p_url)
-                all_links.append(p_url)
+            clean_text = extractor.get_clean_text()[:LIVE_WEB_MAX_TEXT_CHARS]
+            title = sanitize_untrusted_text(extractor.title).strip()
+            desc = sanitize_untrusted_text(extractor.meta_description).strip()
+            content_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
+            section = _infer_section(norm)
+            extracted_labels = dict(extractor.link_labels)
+
+            all_links = []
+            seen_l = set()
+            for l_url, _ in extractor.links:
+                if l_url not in seen_l:
+                    seen_l.add(l_url)
+                    all_links.append(l_url)
+            for p_url in extractor.pagination_links:
+                if p_url not in seen_l:
+                    seen_l.add(p_url)
+                    all_links.append(p_url)
+        else:
+            return None
 
         changed = existing is None or existing.deleted or existing.content_hash != content_hash
         rec = PageRecord(
             url=norm,
             title=title,
             description=desc,
-            section=_infer_section(norm),
+            section=section,
             text=clean_text,
             content_hash=content_hash,
             etag=resp.headers.get("etag"),
@@ -937,8 +1170,12 @@ class LiveWebsiteManager:
         with self._lock:
             self.pages[norm] = rec
             self.discovered_urls.add(norm)
+            self.access_counts[norm] = self.access_counts.get(norm, 0) + 1
             for child in all_links:
                 self.discovered_urls.add(child)
+            for lbl_u, lbl_txt in extracted_labels.items():
+                if lbl_txt:
+                    self.discovered_labels[lbl_u] = lbl_txt
             if changed:
                 self._index_page_chunks(rec, rebuild_bm25=rebuild_bm25)
             self._save_manifest()
@@ -1077,25 +1314,33 @@ class LiveWebsiteManager:
                 if now < expires_at:
                     return recs, True, ts_iso
 
-        fac_url = f"{self.base_url}/faculty-search"
-        resp = self._http_get(fac_url, client=client)
-        if resp is not None and resp.status_code == 200:
-            try:
-                data = resp.json()
-                if isinstance(data, list):
-                    ts_iso = utc_now_iso()
-                    with self._lock:
-                        self.faculty_cache = (data, now + self.cache_ttl, ts_iso)
-                    logger.info(f"LiveWebsite /faculty-search fetched {len(data)} faculty records (ts={ts_iso})")
-                    return data, True, ts_iso
-            except Exception as e:
-                logger.warning(f"LiveWebsite failed parsing /faculty-search JSON: {e}")
+        with self._faculty_fetch_lock:
+            now = time.time()
+            with self._lock:
+                if not force and self.faculty_cache is not None:
+                    recs, expires_at, ts_iso = self.faculty_cache
+                    if now < expires_at:
+                        return recs, True, ts_iso
 
-        with self._lock:
-            if self.faculty_cache is not None:
-                recs, _, ts_iso = self.faculty_cache
-                return recs, False, ts_iso
-        return [], False, ""
+            fac_url = f"{self.base_url}/faculty-search"
+            resp = self._http_get(fac_url, client=client, max_retries=1)
+            if resp is not None and resp.status_code == 200:
+                try:
+                    data = resp.json()
+                    if isinstance(data, list):
+                        ts_iso = utc_now_iso()
+                        with self._lock:
+                            self.faculty_cache = (data, now + self.cache_ttl, ts_iso)
+                        logger.info(f"LiveWebsite /faculty-search fetched {len(data)} faculty records (ts={ts_iso})")
+                        return data, True, ts_iso
+                except Exception as e:
+                    logger.warning(f"LiveWebsite failed parsing /faculty-search JSON: {e}")
+
+            with self._lock:
+                if self.faculty_cache is not None:
+                    recs, _, ts_iso = self.faculty_cache
+                    return recs, False, ts_iso
+            return [], False, ""
 
     def get_live_faculty(
         self,
@@ -1112,8 +1357,12 @@ class LiveWebsiteManager:
         norm = normalize_url(url_or_path, self.base_url)
         if not norm:
             return None
-        with self._build_client() as client:
+        client, own = self._get_client()
+        try:
             return self._fetch_single_url(norm, client=client, force=force, max_retries=max_retries)
+        finally:
+            if own:
+                client.close()
 
     def select_relevant_urls(
         self,
@@ -1137,17 +1386,17 @@ class LiveWebsiteManager:
         with self._lock:
             candidates = list(self.discovered_urls)
             pages_snap = dict(self.pages)
+            labels_snap = dict(self.discovered_labels)
 
         for url in candidates:
             rec = pages_snap.get(url)
             if rec and rec.deleted:
                 continue
             path = urlparse(url).path.lower()
-            if path.endswith(".pdf"):
-                continue
             path_tokens = set(re.findall(r"[a-z0-9]+", path))
             title_l = (rec.title.lower() if rec else "")
             desc_l = (rec.description.lower() if rec else "")
+            anchor_l = (labels_snap.get(url, "").lower())
             text_l = (rec.text[:2500].lower() if rec else "")
 
             score = 0.0
@@ -1163,10 +1412,15 @@ class LiveWebsiteManager:
                     score += 2.5
                 if tok in title_l:
                     score += 4.0
+                if tok in anchor_l:
+                    score += 4.0
                 if tok in desc_l:
                     score += 2.0
                 if tok in text_l:
                     score += 1.5
+
+            if path.endswith(".pdf") and not any(w in q_lower for w in ("pdf", "circular", "notice", "brochure", "schedule", "syllabus")):
+                score -= 0.5
 
             # Topic boosts for core hub pages when exact tokens appear
             if any(k in q_lower for k in ("placement", "offer", "offers", "package", "recruiter", "company", "companies")) and "/placements" in path:
@@ -1196,6 +1450,86 @@ class LiveWebsiteManager:
         ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
         return [u for u, _ in ranked[:max_urls]]
 
+    def discover_targeted_for_query(self, query: str, max_fetches: int = 4) -> List[str]:
+        """
+        Query-time targeted discovery for previously unknown topics:
+        1. Quickly checks sitemap(s) and relevant hub pages (within max_fetches) for
+           newly linked public HTML/PDF URLs not yet indexed.
+        2. Fetches and indexes matching discovered URLs into Chroma + BM25 immediately.
+        3. Returns matching newly verified URLs (empty list if offline or nothing found).
+        """
+        if not self.enabled or not query or not query.strip():
+            return []
+
+        direct_hits = self.select_relevant_urls(query, max_urls=3)
+        if direct_hits:
+            # Ensure top hit is fetched if it was only discovered as a URL without text yet
+            with self._build_client() as client:
+                for u in direct_hits[:2]:
+                    rec = self.pages.get(u)
+                    if rec is None or time.time() >= rec.expires_at:
+                        self._fetch_single_url(u, client=client, force=False, max_retries=0)
+            return direct_hits
+
+        q_lower = query.lower()
+        q_tokens = [t for t in re.findall(r"[a-z0-9]{3,}", q_lower) if t not in _STOPWORDS]
+        if not q_tokens:
+            return []
+
+        hub_candidates = [f"{self.base_url}/", f"{self.base_url}/academics", f"{self.base_url}/about", f"{self.base_url}/student-life/facilities"]
+        if any(w in q_lower for w in ("event", "fest", "symposium", "notice", "circular", "announcement")):
+            hub_candidates.insert(0, f"{self.base_url}/chronicles")
+        if any(w in q_lower for w in ("club", "society", "chapter")):
+            hub_candidates.insert(0, f"{self.base_url}/campus/clubs")
+
+        fetches = 0
+        with self._build_client() as client:
+            self.ensure_robots_loaded(client=client, max_retries=0)
+            for sm_url in (list(self.robots.sitemaps) or [f"{self.base_url}/sitemap.xml"]):
+                if fetches >= max_fetches:
+                    break
+                fetches += 1
+                resp = self._http_get(sm_url, client=client, max_retries=0)
+                if resp is None:
+                    # Offline host — fail fast without extra requests
+                    return []
+                if resp.status_code == 200 and "<" in resp.text:
+                    for u in self._parse_sitemap_xml(resp.text, client):
+                        if self.robots.is_allowed(u):
+                            with self._lock:
+                                self.discovered_urls.add(u)
+
+            # Also check any matching URLs now present after sitemap refresh
+            after_sm = self.select_relevant_urls(query, max_urls=3)
+            if after_sm:
+                for u in after_sm[:2]:
+                    if fetches >= max_fetches:
+                        break
+                    fetches += 1
+                    self._fetch_single_url(u, client=client, force=True, max_retries=0)
+                return self.select_relevant_urls(query, max_urls=3)
+
+            # Force-check at most 2 hub pages for newly added links (stop as soon as query matches!)
+            for hub in hub_candidates[:2]:
+                if fetches >= max_fetches:
+                    break
+                fetches += 1
+                rec = self._fetch_single_url(hub, client=client, force=True, max_retries=0)
+                if rec is None:
+                    break
+                if self.select_relevant_urls(query, max_urls=1):
+                    break
+
+            # Fetch any newly discovered URLs matching query tokens (HTML or linked PDFs)
+            newly_relevant = self.select_relevant_urls(query, max_urls=3)
+            for u in newly_relevant[:2]:
+                if fetches >= max_fetches:
+                    break
+                fetches += 1
+                self._fetch_single_url(u, client=client, force=False, max_retries=0)
+
+        return self.select_relevant_urls(query, max_urls=3)
+
     def retrieve_live_documents(
         self,
         query: str,
@@ -1216,11 +1550,15 @@ class LiveWebsiteManager:
         fetched_records: List[PageRecord] = []
 
         if selected_urls:
-            with self._build_client() as client:
+            client, own = self._get_client()
+            try:
                 for u in selected_urls:
                     rec = self._fetch_single_url(u, client=client, force=False)
                     if rec is not None and not rec.deleted and rec.text:
                         fetched_records.append(rec)
+            finally:
+                if own:
+                    client.close()
 
         # Retrieve relevant chunks from live BM25 + Chroma, plus direct page snippets
         live_docs: List[Document] = []

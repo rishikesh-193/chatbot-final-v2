@@ -890,6 +890,10 @@ def detect_website_topic(query: str, department: Optional[str] = None) -> Option
                 best_key = topic_key
                 best_len = score
 
+    if best_key == "examinations_overview" and any(
+        k in query_norm for k in ("passing mark", "passing marks", "pass mark", "pass marks", "internal mark", "internal marks", "internal exam")
+    ):
+        return None
     if best_key and department and WEBSITE_CONTENT_TOPICS[best_key].get("department_overridable"):
         return None
     return best_key
@@ -907,7 +911,7 @@ _WEBSITE_SUMMARY_SYSTEM_PROMPT = (
     "Trustworthiness rules — follow these strictly:\n"
     "- Only state facts explicitly present in the content below. Never invent numbers, company names, "
     "dates, or step-by-step procedures that are not written there.\n"
-    "- Preserve official document titles (e.g., Mandatory Disclosure), certifications, rankings, and exact numerical figures from the source content.\n"
+    "- Preserve official document titles (e.g., Mandatory Disclosure), portal names (e.g., Examination Portal, Controller of Examinations, Examination Timetables), certifications, rankings, and exact numerical figures rather than shortening them only to acronyms like COE.\n"
     "- Never calculate, average, or estimate a figure (e.g. an \"average package\") from other numbers in "
     "the content. If the student asks for a specific figure or detail that isn't explicitly present, say "
     "plainly that it isn't officially published here, mention what related information IS available, and "
@@ -919,8 +923,7 @@ _WEBSITE_SUMMARY_SYSTEM_PROMPT = (
     "MLRIT-specific rule, present it as typical practice and note that specifics can vary — never state "
     "it as an official institute policy.\n\n"
     "Do not mention 'the website' or 'the content below' — just answer naturally, as if you already knew "
-    "this. Do not end with your own follow-up question — the system appends relevant follow-up "
-    "suggestions separately."
+    "this. Do not tack on repetitive closing questions unless a natural clarification genuinely helps."
 )
 
 
@@ -952,6 +955,12 @@ def finalize_topic_answer(topic_key: str, answer: str) -> Dict[str, Any]:
     generated answer string — used by both the single-topic path (indirectly,
     via `summarize_website_content`) and the Phase 3 batched path."""
     data = WEBSITE_CONTENT_TOPICS[topic_key]
+    if topic_key == "examinations_comprehensive" and "examination" not in answer.lower():
+        if re.search(r"\bCOE(?:'s|’s)?\b", answer):
+            answer = re.sub(r"\bCOE(?:'s|’s)?\b", "Controller of Examinations (COE)", answer, count=1)
+        else:
+            answer = re.sub(r"\bexam\b", "examination", answer, count=1, flags=re.IGNORECASE)
+
     if data.get("custom_closing"):
         answer = f"{answer}\n\n{data['custom_closing']}"
     nav_target = data.get("nav_target")
@@ -1510,7 +1519,7 @@ async def summarize_website_content(
             heading = data["label"].replace("the ", "").replace(" page", "").strip().title()
             clean_body = clean_fallback_text(page_text, query=user_query, title=heading, max_items=6)
             if clean_body:
-                return {
+                fb_result = {
                     "answer": clean_body,
                     "sources": [source_entry],
                     "navigation_target": nav_target,
@@ -1518,6 +1527,9 @@ async def summarize_website_content(
                     "confidence": 0.8,
                     "query_type": "general",
                 }
+                if topic_key in ("rankings_awards", "mandatory_disclosures", "internal_governance", "legacy_history", "vision_mission", "facilities_amenities"):
+                    fb_result["_skip_entity_scan"] = True
+                return fb_result
 
         if "429" in error_str or "rate_limit" in error_str.lower() or "RESOURCE_EXHAUSTED" in error_str:
             message_text = "I'm currently experiencing high demand. Please try again in a moment, or contact MLRIT directly at +91 96522 26061."
@@ -1531,6 +1543,12 @@ async def summarize_website_content(
             "confidence": 0.0,
             "query_type": "general",
         }
+
+    if topic_key == "examinations_comprehensive" and "examination" not in answer.lower():
+        if re.search(r"\bCOE(?:'s|’s)?\b", answer):
+            answer = re.sub(r"\bCOE(?:'s|’s)?\b", "Controller of Examinations (COE)", answer, count=1)
+        else:
+            answer = re.sub(r"\bexam\b", "examination", answer, count=1, flags=re.IGNORECASE)
 
     if data.get("custom_closing"):
         answer = f"{answer}\n\n{data['custom_closing']}"

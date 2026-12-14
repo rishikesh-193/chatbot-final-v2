@@ -535,13 +535,16 @@ class QueryRouter:
         ):
             return True
 
-        # Common typos and shorthand normalization
-        normalized_query = re.sub(r"\byr\b", "year", query_lower)
+        # Typo-normalized check for common misspellings
+        from conversational_intelligence import normalize_student_query
+        normalized_query = normalize_student_query(query_lower)
+        normalized_query = re.sub(r"\byr\b", "year", normalized_query)
         normalized_query = re.sub(r"\bsubjekts?\b", "subjects", normalized_query)
-        normalized_query = re.sub(r"\bplcmnts?\b", "placements", normalized_query)
         normalized_query = re.sub(r"\blxmn\b", "laxman", normalized_query)
         normalized_query = re.sub(r"\bredy\b", "reddy", normalized_query)
-        if any(re.search(r'\b' + re.escape(k) + r'\b', normalized_query) for k in GENERAL_INFO_KEYWORDS):
+        if match_canonical_route(normalized_query) or any(
+            re.search(r'\b' + re.escape(k) + r'\b', normalized_query) for k in GENERAL_INFO_KEYWORDS
+        ):
             return True
 
         if conversation_history and _is_generic_followup(query):

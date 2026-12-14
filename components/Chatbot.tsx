@@ -3,12 +3,18 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { DEFAULT_BROCHURE } from '@/lib/content/documents-shared';
 import Link from 'next/link';
-import ExaminationSelector from './ExaminationSelector';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion, MotionConfig } from 'framer-motion';
 import {
-  MessageSquare, X, Send, User, Loader2,
-  Maximize2, Minimize2, Navigation2, RefreshCw,
-  WifiOff, ChevronDown
+  MessageSquare,
+  X,
+  Send,
+  User,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Minus,
+  RefreshCw,
+  ChevronDown,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -29,7 +35,7 @@ type SyllabusCourseItem = {
 };
 
 type SyllabusUI = {
-  step: 'regulation' | 'department' | 'semester' | 'result';
+  step: 'regulation' | 'department' | 'semester' | 'result' | 'prompt';
   step_number: number;
   title: string;
   selected: {
@@ -95,26 +101,158 @@ const CHATBOT_URL =
   process.env.NEXT_PUBLIC_CHATBOT_URL ??
   (process.env.NODE_ENV === 'production' ? '/chatbot-api' : 'http://127.0.0.1:8001');
 
+const PROMO_DISMISSED_KEY = 'mlrit_chat_promo_dismissed';
+
+const LAUNCHER_MESSAGES = [
+  {
+    headline: 'Have any doubts? Ask me!',
+    subtext: 'Admissions, academics and campus life.',
+  },
+  {
+    headline: 'Need help finding something?',
+    subtext: "I'm here to guide you.",
+  },
+  {
+    headline: 'Explore MLRIT with me!',
+    subtext: 'Courses, placements and more.',
+  },
+];
+
 const WELCOME_MESSAGE: Message = {
   role: 'assistant',
-  content: "I'm **MLRIT Assistant**. How can I help you?",
+  content:
+    "Hi there! Welcome to MLRIT. I'm here to help you with admissions, academics, placements, campus life and more. What would you like to know?",
   timestamp: new Date(),
 };
 
-const FAQ_TOPICS = [
-  { label: 'How do I apply for admission?', query: 'How do I apply for admission?' },
-  { label: 'What are the eligibility criteria for admission?', query: 'What are the eligibility criteria for admission?' },
-  { label: 'Tell me about placements.', query: 'Tell me about placements.' },
-  { label: 'Tell me about academics.', query: 'Tell me about academics.' },
-  { label: 'What departments are available?', query: 'What departments are available?' },
-];
-
-// Department slugs that have a real /departments/[slug] page (matches WEBSITE_ROUTES in chatbot/config.py)
 const DEPARTMENT_SLUGS = [
-  'cse', 'cse-cs', 'cse-ds', 'aiml', 'ece', 'eee', 'it', 'csit', 'mechanical', 'aeronautical', 'mba',
+  'cse',
+  'cse-cs',
+  'cse-ds',
+  'aiml',
+  'ece',
+  'eee',
+  'it',
+  'csit',
+  'mechanical',
+  'aeronautical',
+  'mba',
 ];
 
-type SmartAction = { label: string; href: string };
+const PAGE_LINK_PHRASES: Record<string, { label: string; sentence: (l: string) => string }> = {
+  admissions: {
+    label: 'Admissions page',
+    sentence: (l) => `You can visit the ${l} for complete admission details.`,
+  },
+  placements: {
+    label: 'Placements page',
+    sentence: (l) => `Explore the ${l} for placement records and recruiters.`,
+  },
+  academics: {
+    label: 'Academics page',
+    sentence: (l) => `See the ${l} for curriculum and program details.`,
+  },
+  examinations: {
+    label: 'Examinations page',
+    sentence: (l) => `Visit the ${l} for exam schedules, regulations and circulars.`,
+  },
+  contact: {
+    label: 'Contact page',
+    sentence: (l) => `You can reach the institute via the ${l}.`,
+  },
+  research: {
+    label: 'Research page',
+    sentence: (l) => `Explore the ${l} for ongoing projects, labs and publications.`,
+  },
+  chronicles: {
+    label: 'Chronicles page',
+    sentence: (l) => `Read campus news and updates on the ${l}.`,
+  },
+  faculty: {
+    label: 'Faculty directory',
+    sentence: (l) => `Browse profiles on the ${l}.`,
+  },
+  departments: {
+    label: 'Departments page',
+    sentence: (l) => `Explore all branches on the ${l}.`,
+  },
+  clubs: {
+    label: 'Clubs page',
+    sentence: (l) => `Discover student societies on the ${l}.`,
+  },
+  hostel: {
+    label: 'Hostels page',
+    sentence: (l) => `Read more about accommodation on the ${l}.`,
+  },
+  transport: {
+    label: 'Transport page',
+    sentence: (l) => `Check bus routes and details on the ${l}.`,
+  },
+  library: {
+    label: 'Library page',
+    sentence: (l) => `Visit the ${l} for resources and timings.`,
+  },
+  about: {
+    label: 'About MLRIT page',
+    sentence: (l) => `Learn more on the ${l}.`,
+  },
+  legacy: {
+    label: 'MLRIT Legacy page',
+    sentence: (l) => `Read our founding story on the ${l}.`,
+  },
+  'internal-governance': {
+    label: 'Internal Governance page',
+    sentence: (l) => `View statutory bodies on the ${l}.`,
+  },
+  governance: {
+    label: 'Internal Governance page',
+    sentence: (l) => `View statutory bodies on the ${l}.`,
+  },
+  rankings: {
+    label: 'Rankings & Awards page',
+    sentence: (l) => `View institutional recognitions on the ${l}.`,
+  },
+  facilities: {
+    label: 'Campus Facilities page',
+    sentence: (l) => `Explore amenities on the ${l}.`,
+  },
+  iqac: {
+    label: 'IQAC page',
+    sentence: (l) => `See quality assurance details on the ${l}.`,
+  },
+  naac: {
+    label: 'NAAC Accreditation page',
+    sentence: (l) => `View accreditation records on the ${l}.`,
+  },
+  nba: {
+    label: 'NBA Accreditation page',
+    sentence: (l) => `View program accreditation on the ${l}.`,
+  },
+  nirf: {
+    label: 'NIRF Rankings page',
+    sentence: (l) => `Check ranking details on the ${l}.`,
+  },
+  fees: {
+    label: 'Admissions & Fee Structure page',
+    sentence: (l) => `Visit the ${l} for official fee information.`,
+  },
+  scholarships: {
+    label: 'Scholarships page',
+    sentence: (l) => `Check eligibility and schemes on the ${l}.`,
+  },
+  sports: {
+    label: 'Sports Facilities page',
+    sentence: (l) => `Explore athletic facilities on the ${l}.`,
+  },
+  events: {
+    label: 'Campus Events page',
+    sentence: (l) => `See fests and activities on the ${l}.`,
+  },
+  publications: {
+    label: 'Research Publications page',
+    sentence: (l) => `Browse faculty publications on the ${l}.`,
+  },
+};
 
 // Downloadable/static assets (PDFs, etc.) and off-site URLs must do a normal
 // browser navigation; everything else is an internal page route and should use
@@ -126,23 +264,23 @@ function isExternalOrAsset(href: string): boolean {
   return /\.[a-z0-9]{2,5}$/i.test(path);
 }
 
-function isSafeUrl(href: string): boolean {
+export function isSafeUrl(href: string): boolean {
   if (!href || typeof href !== 'string') return false;
   const trimmed = href.trim();
   if (!trimmed) return false;
 
-  // 1. Explicitly reject control characters and dangerous pseudo-protocols
+  // Reject control characters and dangerous pseudo-protocols
   if (/[\x00-\x1f\x7f]/.test(trimmed)) return false;
   if (/^(javascript|data|vbscript|file|blob|about|chrome|intent):/i.test(trimmed)) {
     return false;
   }
 
-  // 2. Reject protocol-relative external URLs (e.g. "//evil.com")
+  // Reject protocol-relative external URLs (e.g. "//evil.com")
   if (trimmed.startsWith('//')) {
     return false;
   }
 
-  // 3. Approved relative internal routes: must start with '/' followed by path, or '#' or '?'
+  // Approved relative internal routes
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     if (/[\s\\]/.test(trimmed)) return false;
     return true;
@@ -151,7 +289,7 @@ function isSafeUrl(href: string): boolean {
     return !/[\s]/.test(trimmed);
   }
 
-  // 4. Absolute URLs: Allow strictly http: and https: protocols with valid hostname
+  // Absolute URLs: Allow strictly http: and https: protocols with valid hostname
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
@@ -159,7 +297,6 @@ function isSafeUrl(href: string): boolean {
     }
     return false;
   } catch {
-    // Malformed URL or unparseable scheme
     return false;
   }
 }
@@ -190,22 +327,7 @@ function SmartLink({
   );
 }
 
-// Descriptive primary-button labels per canonical navigation target — keeps the
-// primary CTA text aligned with what the user actually asked for instead of a
-// generic "Go to <target>".
-const PRIMARY_ACTION_LABELS: Record<string, string> = {
-  admissions: 'Open Admissions',
-  placements: 'View Placements',
-  academics: 'View Academics',
-  examinations: 'View Examinations',
-  contact: 'Contact MLRIT',
-  research: 'View Research',
-  chronicles: 'View Chronicles',
-  faculty: 'View Faculty Profile',
-  departments: 'View Departments',
-};
-
-const TITLE_CASE_ACRONYMS = new Set(['naac', 'nirf', 'iqac', 'nba', 'mlrit', 'ug', 'pg']);
+const TITLE_CASE_ACRONYMS = new Set(['naac', 'nirf', 'iqac', 'nba', 'mlrit', 'ug', 'pg', 'cse', 'ece', 'eee', 'aiml', 'mba']);
 
 function toTitleCase(target: string): string {
   return target
@@ -214,101 +336,37 @@ function toTitleCase(target: string): string {
     .join(' ');
 }
 
-// Derives the primary CTA label from the response's navigation target/url —
-// a faculty-anchored department link ("#all-faculty") always reads as "View
-// Faculty Profile" even though its navigation_target is the department slug.
-function getPrimaryLabel(msg: Message): string {
-  const target = msg.navigation_target?.toLowerCase();
-  const url = msg.navigation_url ?? '';
-  if (url.includes('#all-faculty')) return 'View Faculty Profile';
+function getInlineDestinationDescription(msg: Message): { label: string; href: string; prefix?: string } | null {
+  const url = msg.navigation_url?.trim();
+  if (!url || !isSafeUrl(url)) return null;
+
+  const target = msg.navigation_target?.toLowerCase() ?? '';
+  // Skip if content already links directly to this destination URL
+  if (msg.content.includes(`(${url})`)) return null;
+
+  if (url.includes('#all-faculty')) {
+    return { label: `${toTitleCase(target)} faculty directory`, href: url, prefix: 'You can browse the ' };
+  }
   if (url.startsWith('/campus/clubs/')) {
-    return msg.clubs_ui?.club_name ? `Explore ${msg.clubs_ui.club_name}` : 'Explore Club Page';
+    const clubLabel = msg.clubs_ui?.club_name ? `${msg.clubs_ui.club_name} page` : 'club page';
+    return { label: clubLabel, href: url, prefix: 'You can explore the ' };
   }
-  if (target && DEPARTMENT_SLUGS.includes(target)) return 'View Department';
-  if (!target) return 'View Page';
-  if (PRIMARY_ACTION_LABELS[target]) return PRIMARY_ACTION_LABELS[target];
-  return `View ${toTitleCase(target)}`;
+  if (target && DEPARTMENT_SLUGS.includes(target)) {
+    return { label: `${toTitleCase(target)} department page`, href: url, prefix: 'Explore the ' };
+  }
+  const preset = PAGE_LINK_PHRASES[target];
+  if (preset) {
+    return { label: preset.label, href: url, prefix: 'For more details, visit the ' };
+  }
+  return {
+    label: target ? `${toTitleCase(target)} page` : 'official page',
+    href: url,
+    prefix: 'You can visit the ',
+  };
 }
 
-// Derives contextual quick-action links from an assistant reply, using only real,
-// existing site routes. Returns [] when nothing relevant applies.
-function getSmartActions(msg: Message, brochureUrl: string = DEFAULT_BROCHURE): SmartAction[] {
-  if (msg.role !== 'assistant' || msg.isError) return [];
+// ─── Text Formatting & Inline Hyperlinks ──────────────────────────────────────
 
-  // Multi-entity responses (faculty lists, HOD lists, etc.) make each entity
-  // individually clickable instead — never pair that with generic buttons too.
-  if (msg.entities && msg.entities.length > 0) return [];
-
-  const target = msg.navigation_target?.toLowerCase();
-  const text = msg.content.toLowerCase();
-  let actions: SmartAction[] = [];
-
-  if (target && DEPARTMENT_SLUGS.includes(target) && msg.navigation_url) {
-    // Strip any anchor so both branches build clean hrefs off the bare department page.
-    const baseUrl = msg.navigation_url.split('#')[0];
-    const isFacultyPrimary = msg.navigation_url.includes('#all-faculty');
-    actions = isFacultyPrimary
-      ? [
-          { label: 'View Department', href: baseUrl },
-          { label: 'Laboratories', href: `${baseUrl}#labs` },
-        ]
-      : [
-          { label: 'Faculty', href: `${baseUrl}#all-faculty` },
-          { label: 'Laboratories', href: `${baseUrl}#labs` },
-        ];
-  } else if (target === 'departments') {
-    actions = [
-      { label: 'Undergraduate Departments', href: '/departments/ug' },
-      { label: 'Postgraduate Departments', href: '/departments/pg' },
-    ];
-  } else if (target === 'location') {
-    actions = [
-      {
-        label: '🗺️ View on Google Maps',
-        href: 'https://maps.app.goo.gl/UJSbCCDzhnMJ82Vd8',
-      },
-      { label: 'Contact MLRIT', href: '/contact' },
-    ];
-  } else if (target === 'admissions' || /\badmissions?\b/.test(text)) {
-    actions = [
-      { label: 'Open Admissions', href: '/admissions' },
-      { label: 'Download Brochure', href: brochureUrl },
-      { label: 'Contact Admissions', href: '/admissions/support' },
-    ];
-  } else if (/\bacademics?\b|curriculum|regulations?/.test(text)) {
-    actions = [
-      { label: 'Academic Calendar', href: '/examinations#calendars' },
-      { label: 'Regulations', href: '/examinations/regulations' },
-    ];
-  } else if (target === 'placements' || /\bplacements?\b/.test(text)) {
-    actions = [
-      { label: 'Placement Cell', href: '/placements/overview' },
-      { label: 'Placement Statistics', href: '/placements/statistics' },
-    ];
-  } else if (target === 'clubs' || /\bchronicles?\b/.test(text)) {
-    if (target === 'clubs' && msg.navigation_url?.startsWith('/campus/clubs/')) {
-      actions = [{ label: 'View Clubs', href: '/campus/clubs' }];
-      if (msg.clubs_ui?.join_url && isSafeUrl(msg.clubs_ui.join_url)) {
-        actions.push({ label: `Join ${msg.clubs_ui.club_name ?? 'Club'}`, href: msg.clubs_ui.join_url });
-      }
-    } else if (target !== 'clubs') {
-      actions = [{ label: 'View Chronicles', href: '/chronicles' }];
-    }
-  }
-
-  // Never duplicate the primary navigation CTA already shown for this message.
-  return actions.filter((a) => a.href !== msg.navigation_url);
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-// Facts that are always bold but never a link (dates, emails, phone numbers) —
-// entity *navigation* itself is driven entirely by the `entities` array the
-// backend attaches per-response (see `_build_entity_registry` /
-// `_attach_entities` in chatbot/chatbot.py), not by any category list here.
-// That single backend registry is the one place new entity types (departments,
-// faculty, labs, facilities, or anything added later) become navigable — this
-// file never special-cases a category by name.
 const KEY_INFO_REGEX = new RegExp(
   [
     '[\\w.+-]+@[\\w-]+\\.[\\w.-]+',
@@ -320,24 +378,19 @@ const KEY_INFO_REGEX = new RegExp(
 );
 
 const LINK_TEXT_CLASSNAME =
-  'font-semibold text-green-700 underline decoration-green-300 underline-offset-2 hover:text-green-800';
+  'font-medium text-green-700 underline decoration-green-600/65 decoration-[1.5px] underline-offset-[3px] hover:text-green-900 hover:decoration-green-800 transition-colors cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-1';
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Builds a regex matching any of this response's entity labels — longest first,
-// so overlapping labels (e.g. "CSE" vs "CSE-DS") resolve correctly — with
-// boundaries that also exclude '-' so "CSE" can't falsely match inside an
-// unrelated hyphenated token like "CSE-CS".
 function buildEntityRegex(entities: EntityLink[]): RegExp {
-  const labels = [...entities].sort((a, b) => b.label.length - a.label.length).map((e) => escapeRegExp(e.label));
+  const labels = [...entities]
+    .sort((a, b) => b.label.length - a.label.length)
+    .map((e) => escapeRegExp(e.label));
   return new RegExp(`(?<![\\w-])(?:${labels.join('|')})(?![\\w-])`, 'g');
 }
 
-// Highlights emails/phones/dates in bold, and — whenever the response carries
-// navigable `entities` — turns any mention of one of those labels into a link.
-// This is the single, category-agnostic place plain-text entity navigation happens.
 function highlightText(text: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
   if (!text) return text;
 
@@ -362,7 +415,7 @@ function highlightText(text: string, keyPrefix: string, entities?: EntityLink[])
             {matches[i]}
           </SmartLink>
         ) : (
-          <strong key={`${keyPrefix}-h${i}`} className="font-semibold text-green-700">
+          <strong key={`${keyPrefix}-h${i}`} className="font-semibold text-green-800">
             {matches[i]}
           </strong>
         )
@@ -372,12 +425,8 @@ function highlightText(text: string, keyPrefix: string, entities?: EntityLink[])
   return nodes;
 }
 
-// Renders a **bold** segment's inner text. If it exactly matches an entity
-// label, the whole thing is a link. Otherwise — e.g. the bold span is "Dr. S V S
-// Prasad, HOD" and the label is just "Dr. S V S Prasad" — the entity label is
-// still located and linkified inside the span, with the rest staying bold text.
 function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
-  const boldFallback = <strong className="font-semibold text-green-700">{inner}</strong>;
+  const boldFallback = <strong className="font-semibold text-slate-900">{inner}</strong>;
   if (!entities || entities.length === 0) return boldFallback;
 
   const exact = entities.find((e) => e.label === inner);
@@ -399,7 +448,7 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
   parts.forEach((part, i) => {
     if (part) {
       nodes.push(
-        <strong key={`${keyPrefix}-bs-t${i}`} className="font-semibold text-green-700">
+        <strong key={`${keyPrefix}-bs-t${i}`} className="font-semibold text-slate-900">
           {part}
         </strong>
       );
@@ -412,7 +461,7 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
             {matches[i]}
           </SmartLink>
         ) : (
-          <strong key={`${keyPrefix}-bs-s${i}`} className="font-semibold text-green-700">
+          <strong key={`${keyPrefix}-bs-s${i}`} className="font-semibold text-slate-900">
             {matches[i]}
           </strong>
         )
@@ -422,8 +471,6 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
   return <>{nodes}</>;
 }
 
-// Parse **bold** and [label](url) markdown segments, then run entity/key-info
-// highlighting over remaining plain text.
 function parseInline(text: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
   return text.split(/(\*\*.*?\*\*|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**')) {
@@ -456,7 +503,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
   const flushBullets = () => {
     if (bulletBuffer.length > 0) {
       elements.push(
-        <ul key={`ul-${elements.length}`} className="my-1.5 space-y-1 pl-1">
+        <ul key={`ul-${elements.length}`} className="my-2 space-y-1.5 pl-0.5">
           {bulletBuffer}
         </ul>
       );
@@ -467,7 +514,10 @@ function formatContent(content: string, entities?: EntityLink[]) {
   const flushNumbered = () => {
     if (numberedBuffer.length > 0) {
       elements.push(
-        <ol key={`ol-${elements.length}`} className="my-1.5 space-y-1 pl-5 list-decimal marker:text-green-700 marker:font-semibold">
+        <ol
+          key={`ol-${elements.length}`}
+          className="my-2 space-y-1.5 pl-5 list-decimal marker:text-green-700 marker:font-semibold"
+        >
           {numberedBuffer}
         </ol>
       );
@@ -485,8 +535,6 @@ function formatContent(content: string, entities?: EntityLink[]) {
 
     const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ');
     const numberedMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
-
-    // A line that is entirely bold (optionally trailing ':') or an ATX markdown heading reads as a section heading.
     const headingMatch = trimmed.match(/^\*\*(.+?)\*\*:?$/) || trimmed.match(/^#{1,6}\s+(.+?)\s*#*$/);
 
     if (headingMatch) {
@@ -494,7 +542,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
       elements.push(
         <p
           key={lineIdx}
-          className="text-[0.86rem] font-semibold text-green-800 mt-2.5 mb-1 first:mt-0"
+          className="text-[0.88rem] font-semibold text-green-900 mt-3 mb-1 first:mt-0 tracking-tight"
         >
           {headingMatch[1]}
         </p>
@@ -506,9 +554,9 @@ function formatContent(content: string, entities?: EntityLink[]) {
       flushNumbered();
       const cleanLine = trimmed.replace(/^[-*•]\s+/, '');
       bulletBuffer.push(
-        <li key={lineIdx} className="flex items-start gap-2 text-[0.84rem] leading-[1.55] text-foreground/85">
-          <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-primary/60 flex-shrink-0" />
-          <span>{parseInline(cleanLine, `${lineIdx}`, entities)}</span>
+        <li key={lineIdx} className="flex items-start gap-2.5 text-[0.855rem] leading-[1.6] text-slate-700">
+          <span className="mt-[9px] w-1.5 h-1.5 rounded-full bg-green-600/75 flex-shrink-0" aria-hidden="true" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{parseInline(cleanLine, `${lineIdx}`, entities)}</span>
         </li>
       );
       return;
@@ -517,7 +565,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
     if (numberedMatch) {
       flushBullets();
       numberedBuffer.push(
-        <li key={lineIdx} className="text-[0.84rem] leading-[1.55] text-foreground/85 pl-1">
+        <li key={lineIdx} className="text-[0.855rem] leading-[1.6] text-slate-700 pl-1 [overflow-wrap:anywhere]">
           {parseInline(numberedMatch[2], `${lineIdx}`, entities)}
         </li>
       );
@@ -529,7 +577,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
       elements.push(<div key={lineIdx} className="h-1.5" />);
     } else {
       elements.push(
-        <p key={lineIdx} className="text-[0.84rem] leading-[1.55] text-foreground/85 mb-1">
+        <p key={lineIdx} className="text-[0.855rem] leading-[1.62] text-slate-800 mb-1.5 last:mb-0 [overflow-wrap:anywhere]">
           {parseInline(line, `${lineIdx}`, entities)}
         </p>
       );
@@ -540,17 +588,142 @@ function formatContent(content: string, entities?: EntityLink[]) {
   return elements;
 }
 
+// Renders natural prose hyperlinks inside borderless assistant responses instead
+// of bulky CTA button bars or pill cards.
+function AssistantContextualLinks({
+  msg,
+  brochureUrl,
+}: {
+  msg: Message;
+  brochureUrl: string;
+}) {
+  if (msg.role !== 'assistant' || msg.isError) return null;
+
+  const links: React.ReactNode[] = [];
+  const existingUrls = new Set<string>();
+  const markdownUrlRe = /\[[^\]]+\]\(([^)]+)\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = markdownUrlRe.exec(msg.content)) !== null) {
+    existingUrls.add(m[1]);
+  }
+  if (msg.entities) {
+    msg.entities.forEach((e) => existingUrls.add(e.url));
+  }
+
+  // 1. Syllabus PDF links when resolved via syllabus_ui
+  if (msg.syllabus_ui?.step === 'result') {
+    const completePdf = msg.syllabus_ui.complete_pdf;
+    if (completePdf && isSafeUrl(completePdf.url) && !existingUrls.has(completePdf.url)) {
+      const reg = msg.syllabus_ui.selected?.regulation?.toUpperCase() ?? '';
+      const dept = msg.syllabus_ui.selected?.department?.toUpperCase() ?? '';
+      const semNum = msg.syllabus_ui.selected?.sem;
+      const semCode = semNum ? `${Math.ceil(semNum / 2)}-${semNum % 2 === 1 ? 1 : 2}` : '';
+      const descriptiveLabel =
+        reg && dept && semCode
+          ? `View ${reg} ${dept} ${semCode} syllabus`
+          : completePdf.label || 'View syllabus PDF';
+      links.push(
+        <p key="syl-pdf" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
+          <SmartLink href={completePdf.url} className={LINK_TEXT_CLASSNAME}>
+            {descriptiveLabel}
+          </SmartLink>
+          {msg.syllabus_ui.syllabus_page_url &&
+            isSafeUrl(msg.syllabus_ui.syllabus_page_url) &&
+            !existingUrls.has(msg.syllabus_ui.syllabus_page_url) && (
+              <>
+                {' '}or browse more on the{' '}
+                <SmartLink href={msg.syllabus_ui.syllabus_page_url} className={LINK_TEXT_CLASSNAME}>
+                  Syllabus Portal
+                </SmartLink>
+                .
+              </>
+            )}
+        </p>
+      );
+      return <>{links}</>;
+    }
+  }
+
+  // 2. Club links when resolved via clubs_ui
+  if (msg.clubs_ui?.join_url && isSafeUrl(msg.clubs_ui.join_url) && !existingUrls.has(msg.clubs_ui.join_url)) {
+    links.push(
+      <p key="club-join" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
+        <SmartLink href={msg.clubs_ui.join_url} className={LINK_TEXT_CLASSNAME}>
+          {msg.clubs_ui.club_name ? `Join ${msg.clubs_ui.club_name}` : 'Join this club'}
+        </SmartLink>
+        .
+      </p>
+    );
+  }
+
+  // 3. Primary verified navigation target rendered cleanly as prose link
+  const primary = getInlineDestinationDescription(msg);
+  if (primary && !existingUrls.has(primary.href)) {
+    const targetLower = msg.navigation_target?.toLowerCase();
+    const extraLinks: React.ReactNode[] = [];
+
+    if (targetLower === 'admissions') {
+      if (isSafeUrl(brochureUrl) && !existingUrls.has(brochureUrl) && brochureUrl !== primary.href) {
+        extraLinks.push(
+          <React.Fragment key="adm-brochure">
+            {', download the '}
+            <SmartLink href={brochureUrl} className={LINK_TEXT_CLASSNAME}>
+              admission brochure
+            </SmartLink>
+          </React.Fragment>
+        );
+      }
+      if (!existingUrls.has('/admissions/support')) {
+        extraLinks.push(
+          <React.Fragment key="adm-support">
+            {', or '}
+            <SmartLink href="/admissions/support" className={LINK_TEXT_CLASSNAME}>
+              contact the admissions team
+            </SmartLink>
+          </React.Fragment>
+        );
+      }
+    } else if (targetLower === 'location') {
+      links.push(
+        <p key="loc-links" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
+          You can view the campus on{' '}
+          <SmartLink href="https://maps.app.goo.gl/UJSbCCDzhnMJ82Vd8" className={LINK_TEXT_CLASSNAME}>
+            Google Maps
+          </SmartLink>
+          {' or visit the '}
+          <SmartLink href="/contact" className={LINK_TEXT_CLASSNAME}>
+            Contact page
+          </SmartLink>
+          .
+        </p>
+      );
+      return <>{links}</>;
+    }
+
+    links.push(
+      <p key="primary-link" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
+        {primary.prefix}
+        <SmartLink href={primary.href} className={LINK_TEXT_CLASSNAME}>
+          {primary.label}
+        </SmartLink>
+        {extraLinks}.
+      </p>
+    );
+  }
+
+  if (links.length === 0) return null;
+  return <>{links}</>;
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUrl?: string }) {
-  // Plain in-memory state — the chatbot is mounted once in the root layout, so
-  // ordinary client-side navigation (Smart Actions, entity links, any internal
-  // <Link>) never unmounts it and the conversation naturally survives. A full
-  // page reload or a new tab re-runs this module from scratch, which is exactly
-  // the "start a fresh conversation" behavior we want — nothing is persisted to
-  // localStorage on purpose.
+  // Plain in-memory conversation state — mounted once in the root layout so
+  // internal client-side navigation never unmounts it or loses chat history.
+  const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE]);
   const [isLoading, setIsLoading] = useState(false);
@@ -558,6 +731,11 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
   const [unreadCount, setUnreadCount] = useState(0);
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+
+  // Launcher rotating invitation state (client-side only to avoid hydration mismatch)
+  const [promoIndex, setPromoIndex] = useState(0);
+  const [promoDismissed, setPromoDismissed] = useState(true);
+
   const [sessionId] = useState(() => {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
       return `session-${crypto.randomUUID()}`;
@@ -565,29 +743,63 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     return `session-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
   });
 
+  const prefersReducedMotion = useReducedMotion();
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const launcherRef = useRef<HTMLButtonElement>(null);
 
-  // Auto-scroll to bottom
-  const scrollToBottom = useCallback((smooth = true) => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior: smooth ? 'smooth' : 'auto',
-      });
+  // Restore session-level promo dismissal state after mount
+  useEffect(() => {
+    setMounted(true);
+    try {
+      const dismissed = sessionStorage.getItem(PROMO_DISMISSED_KEY) === '1';
+      setPromoDismissed(dismissed);
+    } catch {
+      setPromoDismissed(false);
     }
   }, []);
+
+  // Rotate launcher invitation message every 4.5s while launcher is visible and not dismissed
+  useEffect(() => {
+    if (!mounted || isOpen || promoDismissed) return;
+    const timer = window.setInterval(() => {
+      setPromoIndex((prev) => (prev + 1) % LAUNCHER_MESSAGES.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [mounted, isOpen, promoDismissed]);
+
+  const dismissPromo = useCallback(() => {
+    setPromoDismissed(true);
+    try {
+      sessionStorage.setItem(PROMO_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage failures in restricted browsing contexts
+    }
+  }, []);
+
+  // Auto-scroll to bottom on new messages/loading
+  const scrollToBottom = useCallback(
+    (smooth = true) => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTo({
+          top: scrollRef.current.scrollHeight,
+          behavior: smooth && !prefersReducedMotion ? 'smooth' : 'auto',
+        });
+      }
+    },
+    [prefersReducedMotion]
+  );
 
   useEffect(() => {
     scrollToBottom();
   }, [messages, isLoading, scrollToBottom]);
 
-  // Show scroll-down button when user scrolls up & isolate wheel scroll from page smooth-scrollers
+  // Show scroll-down indicator when scrolled up & prevent wheel bleed to SmoothScroll
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const handleScroll = () => {
-      const isScrolledUp = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
+      const isScrolledUp = el.scrollHeight - el.scrollTop - el.clientHeight > 72;
       setShowScrollDown(isScrolledUp);
     };
     const handleWheel = (e: WheelEvent) => {
@@ -599,9 +811,9 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
       el.removeEventListener('scroll', handleScroll);
       el.removeEventListener('wheel', handleWheel);
     };
-  }, [isOpen]);
+  }, [isOpen, isMinimized]);
 
-  // Track unread messages when minimized
+  // Track unread replies while minimized or closed
   useEffect(() => {
     if (!isOpen || isMinimized) {
       const lastMsg = messages[messages.length - 1];
@@ -609,12 +821,12 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
         setUnreadCount((c) => c + 1);
       }
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
 
   const clearUnread = () => setUnreadCount(0);
 
-  // Global keyboard shortcut: Ctrl+? opens chatbot
+  // Global keyboard shortcut: Ctrl+/ (or Cmd+/) toggles assistant
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === '/') {
@@ -628,15 +840,16 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  // Focus input when panel opens
+  // Focus input cleanly when opened
   useEffect(() => {
     if (isOpen && !isMinimized) {
       clearUnread();
-      setTimeout(() => inputRef.current?.focus(), 300);
+      const t = window.setTimeout(() => inputRef.current?.focus(), 200);
+      return () => window.clearTimeout(t);
     }
   }, [isOpen, isMinimized]);
 
-  // ─── Send message ──────────────────────────────────────────────────────────
+  // ─── Send Message ───────────────────────────────────────────────────────────
 
   const sendMessage = async (text: string) => {
     if (!text.trim() || isLoading) return;
@@ -685,8 +898,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
         ...prev,
         {
           role: 'assistant',
-          content:
-            'MLRIT Assistant is currently unavailable. Please try again shortly.',
+          content: 'MLRIT Assistant is temporarily unreachable. Please try again in a moment.',
           timestamp: new Date(),
           isError: true,
         },
@@ -697,7 +909,6 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
   };
 
   const handleSend = () => sendMessage(input);
-  const handleSuggest = (q: string) => sendMessage(q);
 
   const handleOpen = () => {
     setIsOpen(true);
@@ -705,8 +916,14 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     clearUnread();
   };
 
-  const handleClose = () => setIsOpen(false);
+  const handleClose = () => {
+    setIsOpen(false);
+    setIsMinimized(false);
+    window.setTimeout(() => launcherRef.current?.focus(), 60);
+  };
+
   const handleMinimize = () => setIsMinimized(true);
+
   const handleRestore = () => {
     setIsMinimized(false);
     clearUnread();
@@ -717,422 +934,419 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     if (lastUser) sendMessage(lastUser.content);
   };
 
-  // ─── Render ───────────────────────────────────────────────────────────────
+  const currentPromo = LAUNCHER_MESSAGES[promoIndex];
+  const showInvitation = mounted && !isOpen && !promoDismissed;
+
+  // ─── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <div className="fixed bottom-6 right-6 z-[9999] flex flex-col items-end gap-3 select-none">
-
-      {/* ── Chat panel ── */}
-      <AnimatePresence>
-        {isOpen && !isMinimized && (
-          <motion.div
-            key="chat-panel"
-            data-lenis-prevent="true"
-            data-testid="chat-panel"
-            initial={{ opacity: 0, y: 8, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.97 }}
-            transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-            className={cn(
-              'w-[calc(100vw-2rem)] sm:w-[400px]',
-              'h-[min(560px,calc(100vh-8rem))]',
-              'bg-white rounded-2xl shadow-lg shadow-black/[0.08] border border-border',
-              'flex flex-col overflow-hidden'
-            )}
-          >
-            {/* Header */}
-            <div className="bg-green-700 px-4 py-3 flex items-center justify-between text-white flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center ring-2 ring-white/20 overflow-hidden p-1">
-                  {!logoFailed ? (
-                    <img
-                      src="/vectors/mlrit-logo-colorful.svg"
-                      alt="MLRIT"
-                      className="w-full h-full object-contain"
-                      onError={(e) => {
-                        const target = e.currentTarget;
-                        if (target.src.endsWith('/vectors/mlrit-logo-colorful.svg')) {
-                          target.src = '/vectors/mlrit-logo.svg';
-                        } else {
-                          setLogoFailed(true);
-                        }
-                      }}
-                    />
-                  ) : (
-                    <div
-                      className="w-full h-full rounded-full bg-green-700 flex items-center justify-center text-[10px] font-bold text-white tracking-tight"
-                      aria-label="MLRIT"
-                    >
-                      MLR
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <div className="font-semibold text-sm leading-tight">MLRIT Assistant</div>
-                  <div className="text-[11px] text-white/75 leading-tight">Your Digital Campus Assistant</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-0.5">
-                <button
-                  onClick={handleMinimize}
-                  className="p-2 hover:bg-white/15 rounded-lg transition-colors"
-                  title="Minimise"
-                >
-                  <Minimize2 className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={handleClose}
-                  className="p-2 hover:bg-white/15 rounded-lg transition-colors"
-                  title="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Messages */}
-            <div
-              ref={scrollRef}
-              data-lenis-prevent="true"
-              className="flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-4 space-y-4 bg-white relative scroll-smooth"
-            >
-              {messages.map((msg, idx) => {
-                const smartActions = idx === 0 ? [] : getSmartActions(msg, brochureUrl);
-                return (
-                <div
-                  key={idx}
-                  className={cn('flex gap-2.5', msg.role === 'user' ? 'justify-end' : 'justify-start')}
-                >
-                  {msg.role === 'assistant' && (
-                    <div className="w-7 h-7 rounded-full bg-green-100 border border-green-200 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <span className="text-xs leading-none text-green-700" aria-hidden="true">✦</span>
-                    </div>
-                  )}
-
-                  <div
-                    className={cn(
-                      'max-w-[82%] text-sm shadow-sm',
-                      msg.role === 'user'
-                        ? 'rounded-xl px-3 py-2 bg-green-700 text-white rounded-tr-[4px]'
-                        : msg.isError
-                        ? 'rounded-xl px-3.5 py-2.5 bg-red-50 border border-red-200 text-red-800 rounded-tl-[4px]'
-                        : 'rounded-xl px-3.5 py-2.5 bg-white border border-border text-foreground rounded-tl-[4px]'
-                    )}
-                  >
-                    {msg.role === 'assistant'
-                      ? formatContent(msg.content, msg.entities)
-                      : <p className="text-[0.84rem] leading-relaxed">{msg.content}</p>}
-
-                    {/* Welcome FAQ topics */}
-                    {idx === 0 && messages.length <= 1 && (
-                      <div className="flex flex-wrap gap-2 mt-3">
-                        {FAQ_TOPICS.map((topic) => (
-                          <button
-                            key={topic.label}
-                            onClick={() => handleSuggest(topic.query)}
-                            className="text-[11.5px] leading-none bg-green-50 hover:bg-green-100 active:bg-green-200 active:scale-[0.97] border border-green-200 text-green-800 font-medium rounded-full px-3 py-1.5 transition-all duration-150"
-                          >
-                            {topic.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Interactive Syllabus Step Selector & PDF Controls */}
-                    {msg.role === 'assistant' && msg.syllabus_ui && (
-                      <div className="mt-2.5 p-2.5 rounded-xl bg-green-50/70 border border-green-200 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-green-800">
-                            {msg.syllabus_ui.title}
-                          </span>
-                          <div className="flex flex-wrap gap-1">
-                            {msg.syllabus_ui.selected?.regulation && (
-                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-700 text-white">
-                                {msg.syllabus_ui.selected.regulation.toUpperCase()}
-                              </span>
-                            )}
-                            {msg.syllabus_ui.selected?.department && (
-                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-700 text-white">
-                                {msg.syllabus_ui.selected.department.toUpperCase()}
-                              </span>
-                            )}
-                            {msg.syllabus_ui.selected?.year && !msg.syllabus_ui.selected?.sem && (
-                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-800 border border-green-300">
-                                Year {msg.syllabus_ui.selected.year}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {msg.syllabus_ui.options && msg.syllabus_ui.options.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {msg.syllabus_ui.options.map((opt) => (
-                              <button
-                                key={`${opt.value}-${opt.label}`}
-                                type="button"
-                                disabled={isLoading}
-                                onClick={() => sendMessage(opt.message)}
-                                className="text-[11px] font-medium bg-white hover:bg-green-700 hover:text-white active:scale-[0.97] border border-green-300 text-green-900 rounded-full px-3 py-1 transition-all duration-150 disabled:opacity-50"
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {msg.syllabus_ui.step === 'result' && (
-                          <div className="space-y-1.5">
-                            {msg.syllabus_ui.complete_pdf && isSafeUrl(msg.syllabus_ui.complete_pdf.url) && (
-                              <a
-                                href={msg.syllabus_ui.complete_pdf.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white font-semibold text-[11px] transition-colors"
-                              >
-                                <span>{msg.syllabus_ui.complete_pdf.label}</span>
-                                <Navigation2 className="w-3 h-3 rotate-45" />
-                              </a>
-                            )}
-                            {msg.syllabus_ui.courses && msg.syllabus_ui.courses.some((c) => c.pdf && isSafeUrl(c.pdf)) && (
-                              <div className="flex flex-wrap gap-1 pt-0.5">
-                                {msg.syllabus_ui.courses
-                                  .filter((c) => c.pdf && isSafeUrl(c.pdf))
-                                  .map((c) => (
-                                    <a
-                                      key={c.code}
-                                      href={c.pdf}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      title={`${c.code} — ${c.title}`}
-                                      className="text-[10px] font-medium bg-white hover:bg-green-100 border border-green-200 text-green-800 rounded-md px-2 py-1 transition-colors"
-                                    >
-                                      {c.code} PDF
-                                    </a>
-                                  ))}
-                              </div>
-                            )}
-                            {msg.syllabus_ui.syllabus_page_url && isSafeUrl(msg.syllabus_ui.syllabus_page_url) && (
-                              <SmartLink
-                                href={msg.syllabus_ui.syllabus_page_url}
-                                className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-green-800 hover:text-green-950 underline underline-offset-2 pt-0.5"
-                              >
-                                Open Syllabus Portal →
-                              </SmartLink>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Interactive Club Explorer Buttons */}
-                    {msg.role === 'assistant' && msg.clubs_ui && msg.clubs_ui.options && msg.clubs_ui.options.length > 0 && (
-                      <div className="mt-2.5 p-2.5 rounded-xl bg-green-50/70 border border-green-200 space-y-1.5">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-green-800">
-                          {msg.clubs_ui.mode === 'directory' ? 'Explore a Club' : `More about ${msg.clubs_ui.club_name ?? 'this Club'}`}
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {msg.clubs_ui.options.map((opt) => (
-                            <button
-                              key={`${opt.label}-${opt.message}`}
-                              type="button"
-                              disabled={isLoading}
-                              onClick={() => sendMessage(opt.message)}
-                              className="text-[11px] font-medium bg-white hover:bg-green-700 hover:text-white active:scale-[0.97] border border-green-300 text-green-900 rounded-full px-2.5 py-1 transition-all duration-150 disabled:opacity-50"
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Navigation CTA / Examination Interactive Selector */}
-                    {!msg.syllabus_ui && msg.navigation_url && !(msg.entities && msg.entities.length > 0) && (
-                      msg.navigation_target === 'examinations' || msg.navigation_url?.startsWith('/examinations') ? (
-                        <ExaminationSelector />
-                      ) : (
-                        <SmartLink
-                          href={msg.navigation_url}
-                          className="mt-2.5 flex items-center justify-between gap-2 px-3 py-2 bg-green-50 rounded-xl text-green-800 font-semibold text-[11px] hover:bg-green-100 transition-colors border border-green-200"
-                        >
-                          <span>→ {getPrimaryLabel(msg)}</span>
-                          <Navigation2 className="w-3 h-3 rotate-45" />
-                        </SmartLink>
-                      )
-                    )}
-
-                    {/* Smart contextual actions */}
-                    {smartActions.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-2.5">
-                        {smartActions.map((action) => (
-                          <SmartLink
-                            key={action.label}
-                            href={action.href}
-                            className="text-[11px] font-medium bg-white hover:bg-green-50 active:scale-[0.97] border border-green-200 text-green-800 rounded-full px-3 py-1.5 transition-all duration-150"
-                          >
-                            {action.label}
-                          </SmartLink>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Error retry */}
-                    {msg.isError && (
-                      <button
-                        onClick={handleRetry}
-                        className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-red-600 hover:text-red-800 transition-colors"
-                      >
-                        <RefreshCw className="w-3 h-3" /> Retry
-                      </button>
-                    )}
-
-                    {/* Timestamp */}
-                    <div className={cn('text-[9px] mt-1.5 opacity-40 font-mono', msg.role === 'user' ? 'text-right' : 'text-left')}>
-                      {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </div>
-                  </div>
-
-                  {msg.role === 'user' && (
-                    <div className="w-7 h-7 rounded-full bg-green-700 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <User className="w-3.5 h-3.5 text-white" />
-                    </div>
-                  )}
-                </div>
-                );
-              })}
-
-              {/* Loading bubble */}
-              {isLoading && (
-                <div className="flex gap-2.5 justify-start">
-                  <div className="w-7 h-7 rounded-full bg-green-100 border border-green-200 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <span className="text-xs leading-none text-green-700" aria-hidden="true">✦</span>
-                  </div>
-                  <div className="bg-white border border-border rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm flex items-center gap-1.5">
-                    {[0, 1, 2].map((i) => (
-                      <span
-                        key={i}
-                        className="w-1.5 h-1.5 rounded-full bg-green-500 animate-bounce"
-                        style={{ animationDelay: `${i * 0.15}s` }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Scroll-to-bottom button */}
-              <AnimatePresence>
-                {showScrollDown && (
-                  <motion.button
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 8 }}
-                    onClick={() => scrollToBottom()}
-                    className="sticky bottom-0 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-green-700 text-white text-[11px] font-semibold px-3 py-1.5 rounded-full shadow-lg hover:bg-green-800 transition-colors"
-                  >
-                    <ChevronDown className="w-3 h-3" /> New message
-                  </motion.button>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Input */}
-            <div className="flex-shrink-0 p-3 bg-white border-t border-border">
-              <div className="flex items-center gap-2 bg-[#f8f9fa] border border-border rounded-xl px-3 py-2 focus-within:border-green-500 focus-within:ring-2 focus-within:ring-green-500/10 transition-all">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSend()}
-                  placeholder="Ask about MLRIT…"
-                  className="flex-1 bg-transparent border-none outline-none text-[0.86rem] text-foreground placeholder:text-muted/60"
-                  disabled={isLoading}
-                />
-                <button
-                  onClick={handleSend}
-                  disabled={!input.trim() || isLoading}
-                  className={cn(
-                    'w-8 h-8 rounded-lg flex items-center justify-center transition-all',
-                    input.trim() && !isLoading
-                      ? 'bg-green-700 text-white hover:bg-green-800 shadow-sm'
-                      : 'text-muted/40 cursor-not-allowed'
-                  )}
-                >
-                  {isLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-              <p className="text-[9px] text-center mt-2 text-muted/50">
-                MLRIT Assistant may occasionally make mistakes · Press <kbd className="font-mono bg-border/60 rounded px-1">Ctrl+/</kbd> to toggle
-              </p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── Minimised pill ── */}
-      <AnimatePresence>
-        {isMinimized && isOpen && (
-          <motion.button
-            key="minimised-pill"
-            initial={{ opacity: 0, y: 12, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.9 }}
-            onClick={handleRestore}
-            className="flex items-center gap-2 bg-green-700 text-white px-4 py-2.5 rounded-full shadow-lg hover:bg-green-800 transition-colors font-semibold text-[0.8rem]"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-            MLRIT Assistant
-            {unreadCount > 0 && (
-              <span className="w-5 h-5 rounded-full bg-orange-500 text-white font-bold text-[9px] flex items-center justify-center">
-                {unreadCount}
-              </span>
-            )}
-          </motion.button>
-        )}
-      </AnimatePresence>
-
-      {/* ── FAB ── */}
-      <motion.button
-        whileHover={{ scale: 1.06 }}
-        whileTap={{ scale: 0.94 }}
-        onClick={isOpen ? handleClose : handleOpen}
-        className={cn(
-          'relative w-14 h-14 rounded-full flex items-center justify-center shadow-xl transition-all duration-300 ring-2',
-          isOpen
-            ? 'bg-white text-green-700 ring-green-200 hover:ring-green-300'
-            : 'bg-green-700 text-white ring-green-600/30 hover:bg-green-800'
-        )}
-        aria-label="Toggle MLRIT chatbot (Ctrl+/)"
-        title="MLRIT Assistant (Ctrl+/)"
+    <MotionConfig reducedMotion="user">
+      <div
+        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[9999] flex flex-col items-end gap-3 pointer-events-none"
+        role="region"
+        aria-label="MLRIT Digital Campus Assistant"
       >
-        <AnimatePresence mode="wait">
-          {isOpen ? (
-            <motion.div key="x" initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }} transition={{ duration: 0.15 }}>
-              <X className="w-6 h-6" />
-            </motion.div>
-          ) : (
-            <motion.div key="chat" initial={{ rotate: 90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: -90, opacity: 0 }} transition={{ duration: 0.15 }}>
-              <MessageSquare className="w-6 h-6" />
+        {/* ── Main Chat Panel ── */}
+        <AnimatePresence>
+          {isOpen && !isMinimized && (
+            <motion.div
+              key="chat-panel"
+              data-lenis-prevent="true"
+              data-testid="chat-panel"
+              role="dialog"
+              aria-modal="false"
+              aria-label="MLRIT Assistant conversation"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  handleClose();
+                }
+              }}
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
+              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className={cn(
+                'pointer-events-auto flex flex-col overflow-hidden bg-white rounded-2xl border border-slate-200/90',
+                'shadow-[0_14px_40px_rgba(15,23,42,0.12)] transition-[width,height] duration-200',
+                isExpanded
+                  ? 'w-[calc(100vw-2rem)] sm:w-[540px] h-[min(680px,calc(100dvh-6.5rem))]'
+                  : 'w-[calc(100vw-2rem)] sm:w-[410px] h-[min(580px,calc(100dvh-6.5rem))]'
+              )}
+            >
+              {/* Header */}
+              <div className="bg-green-700 px-4 py-3.5 flex items-center justify-between text-white flex-shrink-0 border-b border-green-800/40">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center overflow-hidden p-1 flex-shrink-0 ring-1 ring-white/30">
+                    {!logoFailed ? (
+                      <img
+                        src="/vectors/mlrit-logo-colorful.svg"
+                        alt="MLRIT Logo"
+                        className="w-full h-full object-contain"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (target.src.endsWith('/vectors/mlrit-logo-colorful.svg')) {
+                            target.src = '/vectors/mlrit-logo.svg';
+                          } else {
+                            setLogoFailed(true);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <span
+                        className="w-full h-full rounded-full bg-green-700 flex items-center justify-center text-[10px] font-bold text-white tracking-tight"
+                        aria-label="MLRIT"
+                      >
+                        MLR
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="font-semibold text-[0.94rem] leading-tight truncate">MLRIT Assistant</h2>
+                      <span
+                        className={cn(
+                          'w-2 h-2 rounded-full flex-shrink-0',
+                          status === 'offline' ? 'bg-amber-300' : 'bg-emerald-300'
+                        )}
+                        title={status === 'offline' ? 'Temporarily offline' : 'Online'}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <p className="text-[11.5px] text-white/85 leading-tight truncate">
+                      Official Digital Campus Assistant
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsExpanded((v) => !v)}
+                    className="hidden sm:inline-flex p-2 hover:bg-white/15 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    title={isExpanded ? 'Restore size' : 'Expand window'}
+                    aria-label={isExpanded ? 'Restore chatbot window size' : 'Expand chatbot window size'}
+                  >
+                    {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleMinimize}
+                    className="p-2 hover:bg-white/15 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    title="Minimise"
+                    aria-label="Minimise chatbot"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    className="p-2 hover:bg-white/15 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    title="Close"
+                    aria-label="Close chatbot"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Conversation Body — clean white surface with borderless assistant responses */}
+              <div
+                ref={scrollRef}
+                data-lenis-prevent="true"
+                aria-live="polite"
+                className="flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-4 space-y-5 bg-[#fbfdfb] relative scroll-smooth"
+              >
+                {messages.map((msg, idx) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <div
+                      key={idx}
+                      data-testid={isUser ? 'user-message' : 'assistant-message'}
+                      className={cn('flex gap-2.5 items-start', isUser ? 'justify-end' : 'justify-start')}
+                    >
+                      {!isUser && (
+                        <div
+                          className="w-7 h-7 rounded-full bg-green-100/90 border border-green-200 flex items-center justify-center flex-shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        >
+                          <span className="text-[11px] font-bold text-green-700 leading-none">M</span>
+                        </div>
+                      )}
+
+                      {isUser ? (
+                        <div className="max-w-[82%] bg-green-700 text-white rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-[0.86rem] leading-relaxed [overflow-wrap:anywhere]">
+                          <p>{msg.content}</p>
+                        </div>
+                      ) : (
+                        /* Borderless, box-free assistant response rendered cleanly on canvas */
+                        <div
+                          className={cn(
+                            'flex-1 min-w-0 pt-0.5 text-[0.86rem]',
+                            msg.isError ? 'text-red-700' : 'text-slate-800'
+                          )}
+                        >
+                          {formatContent(msg.content, msg.entities)}
+
+                          <AssistantContextualLinks msg={msg} brochureUrl={brochureUrl} />
+
+                          {msg.isError && (
+                            <button
+                              type="button"
+                              onClick={handleRetry}
+                              className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-red-700 hover:text-red-900 underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" /> Retry
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {isUser && (
+                        <div
+                          className="w-7 h-7 rounded-full bg-green-700 flex items-center justify-center flex-shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        >
+                          <User className="w-3.5 h-3.5 text-white" />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Borderless Loading Indicator */}
+                {isLoading && (
+                  <div className="flex gap-2.5 items-center justify-start" aria-label="MLRIT Assistant is typing">
+                    <div
+                      className="w-7 h-7 rounded-full bg-green-100/90 border border-green-200 flex items-center justify-center flex-shrink-0"
+                      aria-hidden="true"
+                    >
+                      <span className="text-[11px] font-bold text-green-700 leading-none">M</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 py-2">
+                      {[0, 1, 2].map((i) => (
+                        <span
+                          key={i}
+                          className={cn(
+                            'w-2 h-2 rounded-full bg-green-600/75',
+                            !prefersReducedMotion && 'animate-bounce'
+                          )}
+                          style={!prefersReducedMotion ? { animationDelay: `${i * 0.14}s` } : undefined}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Scroll-to-latest pill */}
+                <AnimatePresence>
+                  {showScrollDown && (
+                    <motion.button
+                      type="button"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                      onClick={() => scrollToBottom()}
+                      aria-label="Scroll to latest messages"
+                      className="sticky bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 bg-green-700 text-white text-[11px] font-medium px-3 py-1.5 rounded-full shadow-lg hover:bg-green-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" /> Latest
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Composer Input */}
+              <div className="flex-shrink-0 px-3.5 py-3 bg-white border-t border-slate-200/80">
+                <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:bg-white focus-within:border-green-600 focus-within:ring-2 focus-within:ring-green-600/15 transition-all">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSend()}
+                    placeholder="Ask anything about MLRIT…"
+                    aria-label="Message MLRIT Assistant"
+                    maxLength={2000}
+                    className="flex-1 bg-transparent border-none outline-none text-[0.87rem] text-slate-900 placeholder:text-slate-400"
+                    disabled={isLoading}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSend}
+                    disabled={!input.trim() || isLoading}
+                    aria-label="Send message"
+                    className={cn(
+                      'w-8 h-8 rounded-lg flex items-center justify-center transition-colors flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-1',
+                      input.trim() && !isLoading
+                        ? 'bg-green-700 text-white hover:bg-green-800 cursor-pointer'
+                        : 'text-slate-300 cursor-not-allowed'
+                    )}
+                  >
+                    {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[10px] text-center mt-1.5 text-slate-400">
+                  Official MLRIT campus assistant · Press{' '}
+                  <kbd className="font-mono bg-slate-100 text-slate-600 border border-slate-200 rounded px-1">
+                    Ctrl+/
+                  </kbd>{' '}
+                  to toggle
+                </p>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Unread badge */}
-        {!isOpen && unreadCount > 0 && (
-          <motion.span
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-orange-500 text-white font-bold text-[9px] flex items-center justify-center shadow-md"
-          >
-            {unreadCount}
-          </motion.span>
-        )}
+        {/* ── Minimised Pill ── */}
+        <AnimatePresence>
+          {isMinimized && isOpen && (
+            <motion.button
+              type="button"
+              key="minimised-pill"
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.94 }}
+              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.94 }}
+              onClick={handleRestore}
+              aria-label="Restore MLRIT Assistant conversation"
+              className="pointer-events-auto flex items-center gap-2 bg-green-700 text-white px-4 py-2.5 rounded-full shadow-lg hover:bg-green-800 transition-colors font-semibold text-[0.82rem] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>MLRIT Assistant</span>
+              {unreadCount > 0 && (
+                <span className="w-5 h-5 rounded-full bg-orange-500 text-white font-bold text-[10px] flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </motion.button>
+          )}
+        </AnimatePresence>
 
-      </motion.button>
-    </div>
+        {/* ── Floating Launcher Row (Rotating Invitation + Circular Button) ── */}
+        <div className="pointer-events-auto flex items-center gap-3">
+          <AnimatePresence>
+            {showInvitation && (
+              <motion.div
+                key="launcher-invitation"
+                data-testid="chatbot-invitation"
+                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 14, scale: 0.96 }}
+                animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, x: 0, scale: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 14, scale: 0.96 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="relative flex items-center bg-white border border-green-200 rounded-2xl shadow-[0_8px_24px_rgba(21,128,61,0.12)] max-w-[calc(100vw-6.5rem)] sm:max-w-[310px] pr-2 py-2.5 pl-3.5"
+              >
+                <button
+                  type="button"
+                  onClick={handleOpen}
+                  className="text-left min-w-0 flex-1 pr-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+                  aria-label={`${currentPromo.headline} ${currentPromo.subtext} Open MLRIT Assistant`}
+                >
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={promoIndex}
+                      initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
+                      transition={{ duration: 0.22 }}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'w-2 h-2 rounded-full bg-green-600 flex-shrink-0',
+                            !prefersReducedMotion && 'animate-pulse'
+                          )}
+                          aria-hidden="true"
+                        />
+                        <p className="text-[12.5px] sm:text-[13px] font-semibold text-green-900 leading-snug">
+                          {currentPromo.headline}
+                        </p>
+                      </div>
+                      <p className="text-[11px] sm:text-[11.5px] text-slate-600 leading-snug mt-0.5 pl-3.5">
+                        {currentPromo.subtext}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dismissPromo();
+                  }}
+                  aria-label="Dismiss assistant invitation"
+                  title="Dismiss"
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Circular MLRIT Launcher Button */}
+          <motion.button
+            ref={launcherRef}
+            type="button"
+            data-testid="chatbot-launcher"
+            whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+            onClick={isOpen ? handleClose : handleOpen}
+            className={cn(
+              'relative w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(21,128,61,0.28)] transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2',
+              isOpen
+                ? 'bg-white text-green-700 border border-green-200 hover:bg-green-50'
+                : 'bg-green-700 text-white hover:bg-green-800 ring-4 ring-green-600/15'
+            )}
+            aria-label={isOpen ? 'Close MLRIT Assistant (Ctrl+/)' : 'Open MLRIT Assistant (Ctrl+/)'}
+            aria-expanded={isOpen && !isMinimized}
+            title="MLRIT Assistant (Ctrl+/)"
+          >
+            {!isOpen && !prefersReducedMotion && (
+              <span
+                className="absolute inset-0 rounded-full bg-green-600/20 animate-ping pointer-events-none"
+                style={{ animationDuration: '3.2s' }}
+                aria-hidden="true"
+              />
+            )}
+
+            <AnimatePresence mode="wait">
+              {isOpen ? (
+                <motion.div
+                  key="x"
+                  initial={prefersReducedMotion ? undefined : { rotate: -90, opacity: 0 }}
+                  animate={{ rotate: 0, opacity: 1 }}
+                  exit={prefersReducedMotion ? undefined : { rotate: 90, opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                >
+                  <X className="w-6 h-6" />
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="chat"
+                  initial={prefersReducedMotion ? undefined : { rotate: 90, opacity: 0 }}
+                  animate={{ rotate: 0, opacity: 1 }}
+                  exit={prefersReducedMotion ? undefined : { rotate: -90, opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                >
+                  <MessageSquare className="w-6 h-6" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Unread badge */}
+            {!isOpen && unreadCount > 0 && (
+              <motion.span
+                initial={prefersReducedMotion ? undefined : { scale: 0 }}
+                animate={{ scale: 1 }}
+                className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-orange-500 text-white font-bold text-[10px] flex items-center justify-center shadow"
+              >
+                {unreadCount}
+              </motion.span>
+            )}
+          </motion.button>
+        </div>
+      </div>
+    </MotionConfig>
   );
 }

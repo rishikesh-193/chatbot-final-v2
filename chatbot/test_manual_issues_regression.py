@@ -101,18 +101,21 @@ class ManualIssuesRegressionTests(unittest.TestCase):
         self.assertEqual(s1.get("navigation_target"), "syllabus")
         ui1 = s1.get("syllabus_ui")
         self.assertIsNotNone(ui1)
-        self.assertEqual(ui1["step"], "regulation")
+        self.assertEqual(ui1["step"], "prompt")
         self.assertEqual(ui1["selected"].get("year"), 1)
-        self.assertGreaterEqual(len(ui1.get("options", [])), 3)
+        self.assertIn("regulation", s1["answer"].lower())
+        self.assertIn("department", s1["answer"].lower())
+        self.assertIn("1-1", s1["answer"].lower())
 
-        # C. 3rd year syallabus (misspelled) -> MUST route to syllabus Step 1 & preserve year 3
+        # C. 3rd year syallabus (misspelled) -> MUST route to consolidated syllabus prompt & preserve year 3
         s3 = self._post_chat("3rd year syallabus", "reg_manual_3rd")
         _assert_clean_user_text(self, s3["answer"], "3rd year syallabus")
         self.assertEqual(s3.get("navigation_target"), "syllabus")
         ui3 = s3.get("syllabus_ui")
         self.assertIsNotNone(ui3)
-        self.assertEqual(ui3["step"], "regulation")
+        self.assertEqual(ui3["step"], "prompt")
         self.assertEqual(ui3["selected"].get("year"), 3)
+        self.assertIn("3-1", s3["answer"].lower())
 
         # D. Tell about CSE -> clean structured overview, no raw chunk dump
         cse = self._post_chat("Tell about CSE", "reg_manual_cse")
@@ -124,20 +127,22 @@ class ManualIssuesRegressionTests(unittest.TestCase):
         self.assertEqual(cse.get("navigation_target"), "cse")
         self.assertEqual(cse.get("navigation_url"), "/departments/cse")
 
-    # ── 2. Year-wise, Misspelled, & Param-Skipping Syllabus Variants ────────
-    def test_02_syllabus_variants_and_step_order(self):
-        # All 4 years + generic syllabus + B.Tech syllabus start at Step 1: Regulation
-        for q, expected_yr in [
-            ("syllabus", None),
-            ("B.Tech syllabus", None),
-            ("1st year syllabus", 1),
-            ("1 st year syllabus", 1),
-            ("2nd year syllabus", 2),
-            ("3rd year syllabus", 3),
-            ("4th year syllabus", 4),
-            ("3rd year syallabus", 3),
-            ("3-1 syllabus", 3),
-            ("CSE syllabus", None),
+    # ── 2. Year-wise, Misspelled, & Single-Exchange Consolidated Prompts ────
+    def test_02_syllabus_variants_and_single_exchange(self):
+        # Partial syllabus requests consolidate missing fields into one prompt while preserving supplied params
+        for q, expected_yr, expected_reg, expected_dept, expected_sem in [
+            ("syllabus", None, None, None, None),
+            ("I need my syllabus.", None, None, None, None),
+            ("B.Tech syllabus", None, None, None, None),
+            ("1st year syllabus", 1, None, None, None),
+            ("1 st year syllabus", 1, None, None, None),
+            ("2nd year syllabus", 2, None, None, None),
+            ("3rd year syllabus", 3, None, None, None),
+            ("4th year syllabus", 4, None, None, None),
+            ("3rd year syallabus", 3, None, None, None),
+            ("3-1 syllabus", 3, None, None, 5),
+            ("CSE syllabus", None, None, "cse", None),
+            ("R22 syllabus", None, "r22", None, None),
         ]:
             res = self._post_chat(q, f"reg_syl_{abs(hash(q))}")
             _assert_clean_user_text(self, res["answer"], q)
@@ -145,62 +150,62 @@ class ManualIssuesRegressionTests(unittest.TestCase):
             self.assertNotEqual(res.get("navigation_target"), "examinations", f"Should not trigger ExamSelector for '{q}'")
             ui = res.get("syllabus_ui")
             self.assertIsNotNone(ui, f"Missing syllabus_ui for '{q}'")
-            self.assertEqual(ui["step"], "regulation", f"'{q}' must start at Regulation step")
+            self.assertEqual(ui["step"], "prompt", f"'{q}' must use consolidated prompt")
             self.assertEqual(ui["selected"].get("year"), expected_yr, f"Year mismatch for '{q}'")
+            self.assertEqual(ui["selected"].get("regulation"), expected_reg, f"Reg mismatch for '{q}'")
+            self.assertEqual(ui["selected"].get("department"), expected_dept, f"Dept mismatch for '{q}'")
+            self.assertEqual(ui["selected"].get("sem"), expected_sem, f"Sem mismatch for '{q}'")
 
-        # R22 syllabus already specifies regulation -> MUST skip Step 1 and show Step 2: Department
-        r22 = self._post_chat("R22 syllabus", "reg_syl_r22")
-        self.assertEqual(r22["syllabus_ui"]["step"], "department")
-        self.assertEqual(r22["syllabus_ui"]["selected"]["regulation"], "r22")
-        dept_vals = [o["value"] for o in r22["syllabus_ui"]["options"]]
-        self.assertIn("cse", dept_vals)
-        self.assertIn("ece", dept_vals)
+        # Complete single-message variations resolve immediately without extra turns
+        for complete_q in [
+            "R22 CSE 3-1",
+            "CSE R22 3-1",
+            "R22 CSE third year first semester",
+            "R22 CSE 3rd year 1st sem syllabus",
+        ]:
+            res = self._post_chat(complete_q, f"reg_syl_full_{abs(hash(complete_q))}")
+            _assert_clean_user_text(self, res["answer"], complete_q)
+            ui = res.get("syllabus_ui")
+            self.assertIsNotNone(ui, f"Missing syllabus_ui for '{complete_q}'")
+            self.assertEqual(ui["step"], "result", f"Expected direct result for '{complete_q}'")
+            self.assertEqual(ui["selected"].get("regulation"), "r22")
+            self.assertEqual(ui["selected"].get("department"), "cse")
+            self.assertEqual(ui["selected"].get("sem"), 5)
+            self.assertEqual(ui["complete_pdf"]["url"], "/syllabus/cse-r22-syllabus.pdf")
+            self.assertIn("(/syllabus/cse-r22-syllabus.pdf)", res["answer"])
 
-    # ── 3. Complete Multi-Turn Interactive Syllabus Selection Flows ─────────
-    def test_03_multiturn_syllabus_flows(self):
-        # Flow A: "3rd year syallabus" -> R22 -> CSE -> offers ONLY 3-1 & 3-2 -> 3-1 -> PDF + courses
-        sid = "reg_multi_3rd"
-        t1 = self._post_chat("3rd year syallabus", sid)
-        self.assertEqual(t1["syllabus_ui"]["step"], "regulation")
+    # ── 3. Single-Exchange Follow-Up & Year Constraint Flows ────────────────
+    def test_03_single_exchange_followup_flows(self):
+        # Flow A: "I need my syllabus." -> single prompt -> "R22 CSE 3-1" -> immediate PDF + courses
+        sid = "reg_single_1"
+        t1 = self._post_chat("I need my syllabus.", sid)
+        self.assertEqual(t1["syllabus_ui"]["step"], "prompt")
+        self.assertIn("r22", t1["answer"].lower())
+        t2 = self._post_chat("R22 CSE 3-1", sid)
+        ui2 = t2["syllabus_ui"]
+        self.assertEqual(ui2["step"], "result")
+        self.assertEqual(ui2["complete_pdf"]["url"], "/syllabus/cse-r22-syllabus.pdf")
+        self.assertGreater(len(ui2.get("courses", [])), 3)
+        self.assertTrue(any(c.get("pdf", "").startswith("https://files.mlrit.ac.in/") for c in ui2["courses"]))
 
-        t2 = self._post_chat(t1["syllabus_ui"]["options"][1]["message"], sid)  # R22
-        self.assertEqual(t2["syllabus_ui"]["step"], "department")
-        self.assertEqual(t2["syllabus_ui"]["selected"]["regulation"], "r22")
+        # Flow B: "3rd year syallabus" -> user replies "R22 CSE 1st semester" -> constrained to year 3 (3-1 = Sem 5)
+        sid_b = "reg_single_yr3"
+        b1 = self._post_chat("3rd year syallabus", sid_b)
+        self.assertEqual(b1["syllabus_ui"]["selected"]["year"], 3)
+        b2 = self._post_chat("R22 CSE 1st semester", sid_b)
+        self.assertEqual(b2["syllabus_ui"]["step"], "result")
+        self.assertEqual(b2["syllabus_ui"]["selected"]["sem"], 5)
+        self.assertEqual(b2["syllabus_ui"]["complete_pdf"]["url"], "/syllabus/cse-r22-syllabus.pdf")
 
-        t3 = self._post_chat("Select department CSE", sid)
-        self.assertEqual(t3["syllabus_ui"]["step"], "semester")
-        sem_labels = [o["label"] for o in t3["syllabus_ui"]["options"]]
-        self.assertEqual(len(sem_labels), 2, f"Expected only 3-1 and 3-2, got {sem_labels}")
-        self.assertTrue(any("3-1" in lbl for lbl in sem_labels))
-        self.assertTrue(any("3-2" in lbl for lbl in sem_labels))
-
-        t4 = self._post_chat(t3["syllabus_ui"]["options"][0]["message"], sid)
-        ui4 = t4["syllabus_ui"]
-        self.assertEqual(ui4["step"], "result")
-        self.assertIsNotNone(ui4.get("complete_pdf"))
-        self.assertEqual(ui4["complete_pdf"]["url"], "/syllabus/cse-r22-syllabus.pdf")
-        self.assertGreater(len(ui4.get("courses", [])), 3)
-        self.assertTrue(any(c.get("pdf", "").startswith("https://files.mlrit.ac.in/") for c in ui4["courses"]))
-
-        # Flow B: "CSE syllabus" skips Department step after selecting R22
-        sid_b = "reg_multi_cse"
-        b1 = self._post_chat("CSE syllabus", sid_b)
-        self.assertEqual(b1["syllabus_ui"]["step"], "regulation")
-        self.assertEqual(b1["syllabus_ui"]["selected"]["department"], "cse")
-        b2 = self._post_chat("Select regulation R22", sid_b)
-        self.assertEqual(b2["syllabus_ui"]["step"], "semester")
-        self.assertEqual(len(b2["syllabus_ui"]["options"]), 8)
-
-        # Flow C: "3-1 syllabus" skips Semester step after selecting R22 & CSE -> directly Step 4
-        sid_c = "reg_multi_31"
-        c1 = self._post_chat("3-1 syllabus", sid_c)
-        self.assertEqual(c1["syllabus_ui"]["step"], "regulation")
-        c2 = self._post_chat("Select regulation R22", sid_c)
-        self.assertEqual(c2["syllabus_ui"]["step"], "department")
-        c3 = self._post_chat("Select department CSE", sid_c)
-        self.assertEqual(c3["syllabus_ui"]["step"], "result")
-        self.assertEqual(c3["syllabus_ui"]["selected"]["sem"], 5)
-        self.assertEqual(c3["syllabus_ui"]["complete_pdf"]["url"], "/syllabus/cse-r22-syllabus.pdf")
+        # Flow C: "R22 syllabus" -> user replies "CSE 3-1" -> skips asking R22 again and resolves immediately
+        sid_c = "reg_single_r22"
+        c1 = self._post_chat("R22 syllabus", sid_c)
+        self.assertEqual(c1["syllabus_ui"]["selected"]["regulation"], "r22")
+        self.assertNotIn("- **regulation:**", c1["answer"].lower())
+        c2 = self._post_chat("CSE 3-1", sid_c)
+        self.assertEqual(c2["syllabus_ui"]["step"], "result")
+        self.assertEqual(c2["syllabus_ui"]["selected"]["sem"], 5)
+        self.assertEqual(c2["syllabus_ui"]["complete_pdf"]["url"], "/syllabus/cse-r22-syllabus.pdf")
 
     # ── 4. Genuine EAMCET Cutoff Queries Must Still Work ────────────────────
     def test_04_genuine_eamcet_cutoffs_preserved(self):

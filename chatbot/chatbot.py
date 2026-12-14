@@ -50,6 +50,13 @@ from live_website import LiveWebsiteManager
 from live_faculty import LiveFacultyResolver, normalize_dept_key
 from clubs_resolver import ClubsResolver
 from response_formatter import strip_source_metadata, clean_fallback_text
+from conversational_intelligence import (
+    normalize_student_query,
+    is_prompt_injection_attempt,
+    build_security_refusal_response,
+    detect_casual_turn,
+    detect_ambiguous_or_offtopic,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +293,8 @@ class CollegeAssistant:
                 answer += f"- **Qualifications**: {', '.join(person['qualifications'])}\n"
             if person.get("email"):
                 answer += f"- **Email**: {person['email']}\n"
-            answer += "\nClick below to view their full faculty profile."
+            if person.get("slug"):
+                answer += f"\nYou can view their [full faculty profile](/faculty/{person['slug']})."
 
             return {
                 "answer": answer,
@@ -305,7 +313,8 @@ class CollegeAssistant:
         answer = "I found multiple faculty members matching your search:\n\n"
         for person in matches[:10]:
             answer += f"- **{person['name']}** — {person['designation']} (**{person['department'].upper()}**)\n"
-        answer += "\nClick a name above to open their full profile."
+        if matches and matches[0].get("slug"):
+            answer += f"\nYou can open a profile directly on the [faculty directory](/faculty/{matches[0]['slug']})."
 
         first_person = matches[0]
         return {
@@ -339,20 +348,27 @@ class CollegeAssistant:
         self, conversation_history: List[Dict[str, str]], profiler=None
     ) -> Optional[str]:
         """
-        Looks back through the most recent user turns for a department the
-        conversation was already about, so an ambiguous one-word follow-up (e.g.
-        "What laboratories are available?" right after "Tell me about CSE.") can
-        inherit it. Only ever consulted when the current message alone doesn't name
-        a department — an explicit department in the current message always wins.
+        Looks back through recent user turns for an active department in the
+        conversation so contextual follow-ups (e.g. "What about placements?"
+        or "Who is the HOD?") inherit it. Stops if the user explicitly switched
+        to a standalone campus topic (like hostel, admissions, or clubs) more
+        recently than the last department mention.
         """
         profiler = profiler or get_noop_profiler()
         with profiler.stage("Context"):
             for turn in reversed(conversation_history):
                 if turn.get("role") != "user":
                     continue
-                dept = self.query_router.extract_department(turn.get("content", ""))
+                content = turn.get("content", "")
+                dept = self.query_router.extract_department(content)
                 if dept:
                     return dept.lower().replace(" ", "-")
+                q_low = content.lower()
+                if any(
+                    re.search(r"\b" + w + r"\b", q_low)
+                    for w in ("hostel", "transport", "cafeteria", "library", "clubs", "admissions")
+                ):
+                    return None
             return None
 
     def _infer_context_route(
@@ -759,37 +775,10 @@ class CollegeAssistant:
 
     def _append_followups(self, result: Dict[str, Any], message: str = "") -> Dict[str, Any]:
         """
-        Appends topic-specific follow-up suggestions to responses that don't already
-        end with a question — hardcoded/navigation answers have no natural follow-up
-        of their own, unlike the LLM-backed website-content summaries (which are
-        explicitly prompted to end with one). Never fires for out-of-scope declines.
-
-        Never re-suggests the topic the user just asked about (item 16: "Faculty" ->
-        "Would you like to know: Faculty?" is useless) — filtered by checking whether
-        the suggestion's own keyword already appears in the triggering message.
+        Preserved as a clean pass-through hook. Automatic repetitive follow-up
+        bullet lists were removed so responses adapt naturally to the user's
+        question without appending generic checklists after every reply.
         """
-        answer = result.get("answer")
-        if not answer or answer.rstrip().endswith("?") or result.get("syllabus_ui") or result.get("clubs_ui"):
-            return result
-        if result.get("query_type") not in ("general", "department", "navigation"):
-            return result
-
-        nav = result.get("navigation_target")
-        if not nav:
-            return result
-
-        suggestions = DEPARTMENT_FOLLOWUPS if nav in DEPARTMENT_ROUTE_KEYS else FOLLOWUP_SUGGESTIONS.get(nav)
-        if not suggestions:
-            return result
-
-        message_lower = message.lower()
-        suggestions = [s for s in suggestions if s.split()[0].lower() not in message_lower] or suggestions
-        if not suggestions:
-            return result
-
-        bullets = "\n".join(f"- {s[0].upper()}{s[1:]}?" for s in suggestions[:4])
-        result = dict(result)
-        result["answer"] = f"{answer}\n\nWould you like to know:\n\n{bullets}"
         return result
 
     def _initialize_components(self):
@@ -940,24 +929,27 @@ class CollegeAssistant:
         logger.info(f"[Session: {session_id}] Processing message: '{message[:80]}'")
 
         # ─── Intent Pipeline (top-level order) ──────────────────────────────────────────
-        # Greeting -> Capabilities -> Scenario/Advisory -> Navigation -> everything else.
-        # The first three stages below are new: they catch conversational input
-        # ("hi", "what can you do?", "which department should I choose?") that has no
-        # business reaching hybrid retrieval, before the existing, already-tuned
-        # Navigation-First / Bare-Department / HOD / Admin / Structured-Topic / RAG chain
-        # runs unchanged beneath them.
+        # Security / Injection Guard -> Casual Turns (Greeting/Thanks/Ack) -> Capabilities ->
+        # Confidential Records -> Syllabus -> Contextual Dept Follow-ups -> Clubs ->
+        # Ambiguous Disambiguation -> Scenario -> Navigation -> Department / RAG.
 
-        # ─── Greeting Intercept ─────────────────────────────────────────────────────────
-        # Bare greetings never go through the RAG pipeline.
-        if self.query_router.is_greeting(message):
-            return {
-                "answer": "Hello! Welcome to MLRIT Assistant. How can I help you today?",
-                "sources": [],
-                "navigation_target": None,
-                "navigation_url": None,
-                "confidence": 1.0,
-                "query_type": "general",
-            }
+        # ─── Direct Prompt-Injection & Secret-Extraction Guard ─────────────────────────
+        if is_prompt_injection_attempt(message):
+            logger.warning(f"[Session: {session_id}] Blocked prompt-injection/secret probe")
+            return build_security_refusal_response()
+
+        # Normalize minor spelling mistakes before intent & topic matching while preserving original text
+        raw_message = message
+        message = normalize_student_query(message)
+
+        # ─── Conversational Greeting / Thanks / Acknowledgement ────────────────────────
+        casual_reply = detect_casual_turn(
+            raw_message,
+            conversation_history=conversation_history,
+            has_active_syllabus=bool(self._syllabus_state.get(session_id)),
+        )
+        if casual_reply is not None:
+            return casual_reply
 
         # ─── Capabilities Intercept ─────────────────────────────────────────────────────
         # "What can you do?" / "help" — answered directly, never sent to RAG.
@@ -1065,51 +1057,47 @@ class CollegeAssistant:
             scenario_result.pop("scenario_category", None)
             return scenario_result
 
-        # ─── Context-Aware Faculty Follow-up ───────────────────────────────────────────
-        # A bare "Faculty" follow-up right after discussing a specific department (e.g.
-        # "Tell me about ECE" -> "Faculty") should resolve to THAT department's faculty,
-        # not the hardcoded default (WEBSITE_ROUTES["faculty"] always points at CSE).
-        # Only overrides when the current message names no department of its own — an
-        # explicit department in the current message still wins via the normal pipeline.
-        if re.sub(r"[^\w\s]", "", message.lower()).strip() == "faculty" and conversation_history:
-            context_dept_key = self._infer_context_department(conversation_history, profiler=profiler)
-            if context_dept_key and context_dept_key in WEBSITE_ROUTES:
-                nav_url_ctx = f"{WEBSITE_ROUTES[context_dept_key]}#all-faculty"
-                return {
-                    "answer": f"Sure! I'll take you to the **{context_dept_key.upper()} Faculty**. Click the button below to navigate there.",
-                    "sources": [],
-                    "navigation_target": context_dept_key,
-                    "navigation_url": nav_url_ctx,
-                    "confidence": 1.0,
-                    "query_type": "navigation",
-                }
-
-        # ─── Context-Aware Department Topic Follow-up (RAG-backed topics) ──────────────
-        # Generalizes the Faculty follow-up above to topics whose real content lives in
-        # the per-department PDF syllabus (placements, curriculum, research, achievements)
-        # rather than a hardcoded page. A bare follow-up right after discussing a specific
-        # department (e.g. "Tell me about CSE." -> "Placements") should answer for THAT
-        # department via the existing department-scoped RAG path, not the generic
-        # MLRIT-wide Placements page. Only fires when the current message names no
-        # department of its own — an explicit department ("CSE placements") still wins
-        # via the normal pipeline further down.
-        normalized_topic = re.sub(r"[^\w\s]", "", message.lower()).strip()
-        if (
-            normalized_topic in CONTEXT_DEPT_RAG_TOPICS
-            and conversation_history
-            and not self.query_router.extract_department(message)
+        # ─── Context-Aware Faculty & Department Topic Follow-ups ────────────────────────
+        # Follow-ups like "Faculty", "What about placements?", "How are placements?",
+        # or "What about labs?" right after discussing a department ("Tell me about CSE.")
+        # inherit that department unless the user names a new department or says "overall".
+        q_ctx_clean = re.sub(r"[^\w\s]", "", message.lower()).strip()
+        q_ctx_clean = re.sub(r"\s+", " ", q_ctx_clean)
+        if conversation_history and not self.query_router.extract_department(message) and not any(
+            w in q_ctx_clean for w in ("overall", "all mlrit", "college wide", "entire college")
         ):
             context_dept_key = self._infer_context_department(conversation_history, profiler=profiler)
             if context_dept_key:
-                topic_phrase = CONTEXT_DEPT_RAG_TOPICS[normalized_topic]
-                dept_message = f"{context_dept_key.upper()} {topic_phrase}"
-                logger.info(f"[Session: {session_id}] Context department follow-up: '{message}' -> {dept_message}")
-                return await self._handle_department_query(dept_message, session_id, conversation_history, on_token=on_token, profiler=profiler, defer_llm=defer_llm)
+                if q_ctx_clean in ("faculty", "what about faculty", "how about faculty", "faculty members", "professors"):
+                    if context_dept_key in WEBSITE_ROUTES:
+                        nav_url_ctx = f"{WEBSITE_ROUTES[context_dept_key]}#all-faculty"
+                        return {
+                            "answer": f"You can browse the [{context_dept_key.upper()} Faculty directory]({nav_url_ctx}) for full faculty profiles.",
+                            "sources": [],
+                            "navigation_target": context_dept_key,
+                            "navigation_url": nav_url_ctx,
+                            "confidence": 1.0,
+                            "query_type": "navigation",
+                        }
+                topic_match = re.match(
+                    r"^(?:what|how)\s+(?:about|are)\s+(?:the\s+)?(\w+)$|^(?:tell me about|and)\s+(?:the\s+)?(\w+)$|^(\w+)$",
+                    q_ctx_clean,
+                )
+                matched_topic_word = next((g for g in topic_match.groups() if g), None) if topic_match else None
+                if matched_topic_word and matched_topic_word in CONTEXT_DEPT_RAG_TOPICS:
+                    topic_phrase = CONTEXT_DEPT_RAG_TOPICS[matched_topic_word]
+                    dept_message = f"{context_dept_key.upper()} {topic_phrase}"
+                    logger.info(f"[Session: {session_id}] Context department follow-up: '{message}' -> {dept_message}")
+                    return await self._handle_department_query(
+                        dept_message,
+                        session_id,
+                        conversation_history,
+                        on_token=on_token,
+                        profiler=profiler,
+                        defer_llm=defer_llm,
+                    )
 
-        # Check syllabus intent BEFORE navigation-first, department overview, and admission rank cutoffs
-        # so queries like "1 st year syllabus", "3rd year syallabus", "syllabus", "CSE syllabus",
-        # "R22 syllabus", "3-1 syllabus", and interactive follow-ups ("R22", "CSE", "3-1") never
-        # route into EAMCET closing ranks or generic RAG.
+        # Check syllabus intent BEFORE navigation-first, ambiguous checks, department overview, and cutoffs
         syllabus_result = self._try_syllabus_flow(message, session_id, conversation_history)
         if syllabus_result is not None:
             return syllabus_result
@@ -1117,6 +1105,18 @@ class CollegeAssistant:
         clubs_result = self.clubs_resolver.resolve_query(message, session_id, conversation_history)
         if clubs_result is not None:
             return clubs_result
+
+        # ─── Ambiguous One-Word / Short / Gibberish / Casual Entertainment Handler ──────
+        # Runs after syllabus & clubs & contextual follow-ups, and BEFORE bare department
+        # hijacking ("AI" -> AIML) and Scope Gate rejection.
+        ambig_result = detect_ambiguous_or_offtopic(raw_message, conversation_history=conversation_history)
+        if ambig_result is not None:
+            if "_fee_followup_degree" in ambig_result:
+                deg = ambig_result["_fee_followup_degree"].upper()
+                message = f"What is the fee structure for {deg}?"
+                raw_message = message
+            else:
+                return ambig_result
 
         # ─── Navigation-First Router ────────────────────────────────────────────────────
         # Runs before intent classification, department detection, and hybrid retrieval
@@ -1268,8 +1268,9 @@ class CollegeAssistant:
                 answer = f"Faculty teaching **{subject_query.title()}**:\n\n"
                 for person in subject_hits[:10]:
                     answer += f"- **{person['name']}** — {person['designation']} ({person['department'].upper()})\n"
-                answer += "\nClick a name above for their full profile."
                 first = subject_hits[0]
+                if first.get("slug"):
+                    answer += f"\nYou can view [{first['name']}'s profile](/faculty/{first['slug']}) on the website."
                 return {
                     "answer": answer,
                     "sources": [{
@@ -2100,7 +2101,8 @@ class CollegeAssistant:
         if is_location_query:
             answer = (
                 f"MLRIT is located in **{COLLEGE_INFO['location']}**.\n\n"
-                "You can view the campus on Google Maps or contact MLRIT using the buttons below."
+                f"You can view campus directions on [Google Maps](https://maps.app.goo.gl/UJSbCCDzhnMJ82Vd8) "
+                f"or visit the [Contact page]({WEBSITE_ROUTES['contact']})."
             )
             return {
                 "answer": answer,
@@ -2145,9 +2147,8 @@ class CollegeAssistant:
                 "You can reach MLR Institute of Technology at:\n\n"
                 "- **Phone**: +91 96522 26061\n"
                 "- **Email**: info@mlrinstitutions.ac.in\n"
-                "- **Address**: Dundigal, Hyderabad, Telangana\n"
-                "- **Website**: https://mlrit.ac.in\n\n"
-                "Click the button below for the official contact page."
+                "- **Address**: Dundigal, Hyderabad, Telangana\n\n"
+                f"You can also visit the official [Contact Us page]({WEBSITE_ROUTES['contact']})."
             )
             return {
                 "answer": answer,
@@ -2227,14 +2228,17 @@ class CollegeAssistant:
             if entity_hit:
                 logger.info(f"[Session: {session_id}] Scope Gate safety net: universal entity match for '{message}'")
                 return entity_hit
-            live_discovered_urls = (
-                self.live_website.select_relevant_urls(message, max_urls=2)
-                if getattr(self.live_website, "enabled", False)
-                else []
-            )
+            live_discovered_urls = []
+            if getattr(self.live_website, "enabled", False):
+                live_discovered_urls = self.live_website.select_relevant_urls(message, max_urls=3)
+                if not live_discovered_urls:
+                    with profiler.stage("Live Website"):
+                        live_discovered_urls = self.live_website.discover_targeted_for_query(message, max_fetches=4)
+                        if live_discovered_urls:
+                            self.rag_engine.clear_retrieval_cache()
             if live_discovered_urls:
                 logger.info(
-                    f"[Session: {session_id}] Scope Gate pass via newly discovered live URL(s): {live_discovered_urls}"
+                    f"[Session: {session_id}] Scope Gate pass via live website URL(s): {live_discovered_urls}"
                 )
             else:
                 return {
@@ -2283,7 +2287,10 @@ class CollegeAssistant:
         # auto-navigate to UG; let the frontend show UG/PG choice buttons instead.
         if page_name == "departments":
             return {
-                "answer": "MLRIT offers both Undergraduate and Postgraduate departments. Which would you like to explore?",
+                "answer": (
+                    "MLRIT offers both [Undergraduate](/departments/ug) and [Postgraduate](/departments/pg) departments. "
+                    "Which department or program are you interested in?"
+                ),
                 "sources": [],
                 "navigation_target": "departments",
                 "navigation_url": None,
@@ -2292,7 +2299,10 @@ class CollegeAssistant:
             }
 
         display_name = NAVIGATION_FRIENDLY_NAMES.get(page_name, page_name.replace("-", " ").title())
-        answer = f"Sure! I'll take you to the **{display_name}**. Click the button below to navigate there."
+        if url:
+            answer = f"You can visit the [{display_name}]({url}) for complete details."
+        else:
+            answer = f"Here's what I can share about **{display_name}** — let me know which specific details you'd like!"
 
         return {
             "answer": answer,
@@ -2589,6 +2599,22 @@ class CollegeAssistant:
         conversation_history: List[Dict[str, str]],
     ) -> Optional[Dict[str, Any]]:
         q_norm = self._normalize_syllabus_query(message)
+        active_state = self._syllabus_state.get(session_id)
+
+        # Allow graceful cancellation while syllabus clarification is active
+        if active_state and re.fullmatch(
+            r"(?:cancel|stop|never\s*mind|nevermind|forget\s+it|no\s+thanks|exit|quit)",
+            re.sub(r"[^\w\s]", "", q_norm).strip(),
+        ):
+            self._syllabus_state.pop(session_id, None)
+            return {
+                "answer": "No problem! Feel free to ask anything else about MLRIT.",
+                "sources": [],
+                "navigation_target": None,
+                "navigation_url": None,
+                "confidence": 1.0,
+                "query_type": "general",
+            }
 
         # 1. Exact course code lookup (e.g., "course code A6CS15")
         code_match = re.search(r"\b([a-zA-Z]\d[a-zA-Z]{2}\d{2})\b", message)
@@ -2607,7 +2633,7 @@ class CollegeAssistant:
                     "query_type": "academic",
                 }
             return {
-                "answer": f"I couldn't find a course with the code \"{code_match.group(1).upper()}\" in our syllabus records.",
+                "answer": f"I couldn't find confirmed syllabus details for course code \"{code_match.group(1).upper()}\". Could you double-check the code or share the department and regulation?",
                 "sources": [],
                 "navigation_target": "syllabus",
                 "navigation_url": "/examinations/syllabus",
@@ -2618,7 +2644,6 @@ class CollegeAssistant:
         # 2. General regulation rules query without syllabus lookup (e.g. "tell me about R22 regulation")
         has_syllabus_word = self._has_fuzzy_syllabus_word(q_norm)
         is_explicit_step_reply = q_norm.startswith(("select regulation ", "select department ", "select semester "))
-        active_state = self._syllabus_state.get(session_id)
         if (
             not is_explicit_step_reply
             and not active_state
@@ -2634,7 +2659,7 @@ class CollegeAssistant:
                 f"- **Credit Structure:** 160 total credits required for the award of B.Tech degree.\n"
                 f"- **Assessment:** 40% Continuous Internal Evaluation (CIE) and 60% Semester End Examinations (SEE).\n"
                 f"- **Attendance:** Minimum 75% attendance required in each course to be eligible for end examinations.\n\n"
-                f"You can view complete course syllabus booklets and academic regulation details under the official [Examinations / Regulations](/examinations/regulations) section."
+                f"You can review complete academic rules on the [Academic Regulations page](/examinations/regulations)."
             )
             return {
                 "answer": answer,
@@ -2645,7 +2670,7 @@ class CollegeAssistant:
                 "query_type": "academic",
             }
 
-        year_word_match = re.search(r"\b(first|second|third|fourth|final|1st|2nd|3rd|4th)\s*(?:yr|year)?\b", q_norm)
+        year_word_match = re.search(r"\b(first|second|third|fourth|final|1st|2nd|3rd|4th)\s*(?:yr|year)\b", q_norm)
         year_map = {
             "first": 1, "1st": 1,
             "second": 2, "2nd": 2,
@@ -2654,15 +2679,24 @@ class CollegeAssistant:
             "final": 4,
         }
         has_curriculum_kw = self._has_fuzzy_curriculum_kw(q_norm)
-        has_sem_code = bool(re.search(r"\b[1-4]-[12]\b", q_norm))
-        has_sem_word = bool(re.search(r"\bsem(?:ester)?\s*[1-8]\b", q_norm))
+        has_sem_code = bool(re.search(r"\b[1-8]-[12]\b", q_norm))
+        has_sem_word = bool(
+            re.search(r"\bsem(?:ester)?\s*[1-8]\b", q_norm)
+            or re.search(r"\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|i|ii)\s*sem(?:ester)?\b", q_norm)
+        )
 
-        # Never swallow rank/cutoff/placement/faculty/hostel queries that only happen to say "1st year" or "3-1"
+        # Never swallow rank/cutoff/placement/faculty/hostel/fee/admission queries unless syllabus is explicitly named
         explicit_non_syllabus = any(
             re.search(r"\b" + re.escape(w) + r"\b", q_norm)
-            for w in ["eamcet", "eapcet", "cutoff", "cutoffs", "rank", "closing rank", "fee", "fees", "hostel", "placement", "placements", "hod", "faculty", "admission", "admissions", "timetable", "timetables", "result", "results"]
+            for w in [
+                "eamcet", "eapcet", "cutoff", "cutoffs", "rank", "closing rank", "fee", "fees",
+                "hostel", "placement", "placements", "hod", "faculty", "admission", "admissions",
+                "timetable", "timetables", "result", "results", "club", "clubs",
+            ]
         )
         if explicit_non_syllabus and not has_syllabus_word:
+            if active_state:
+                self._syllabus_state.pop(session_id, None)
             return None
 
         is_fresh_syllabus_query = (
@@ -2673,56 +2707,106 @@ class CollegeAssistant:
                     "subjects in", "subjects for", "semester subjects", "which subjects",
                     "curriculum for", "what subjects", "list of subjects", "subjects of",
                 ])
-                or (has_sem_code and (has_curriculum_kw or not active_state and len(q_norm.split()) <= 5))
+                or (has_sem_code and (has_curriculum_kw or (not active_state and len(q_norm.split()) <= 5)))
                 or (bool(year_word_match) and has_curriculum_kw)
                 or ("subject" in q_norm and any(w in q_norm for w in ["sem", "semester", "year"]))
             )
         )
 
+        # Short or combined follow-up when syllabus state is active (e.g., "R22 CSE 3-1", "CSE 3-1", "3-1", "1st sem")
         is_short_selection = False
         if is_explicit_step_reply:
             is_short_selection = True
-        elif not is_fresh_syllabus_query and (active_state or (conversation_history and "select" in (conversation_history[-1].get("content", "").lower() if conversation_history[-1].get("role") == "assistant" else ""))) and not explicit_non_syllabus:
-            if len(q_norm.split()) <= 5:
-                if re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm):
-                    is_short_selection = True
-                elif self._extract_syllabus_program(message, q_norm) in self._SYLLABUS_DEPT_ORDER:
-                    is_short_selection = True
-                elif has_sem_code or has_sem_word:
-                    is_short_selection = True
+        elif not is_fresh_syllabus_query and active_state and not explicit_non_syllabus:
+            word_cnt = len(q_norm.split())
+            if word_cnt <= 10 and (
+                re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm)
+                or (self._extract_syllabus_program(message, q_norm) is not None)
+                or has_sem_code
+                or has_sem_word
+                or bool(year_word_match)
+            ):
+                is_short_selection = True
+
+        # Also catch single-turn combined specs without the word "syllabus" when unambiguous (e.g. "R22 CSE 3-1" or "CSE R22 3-1")
+        if not is_fresh_syllabus_query and not is_short_selection and not explicit_non_syllabus:
+            has_reg_tok = bool(re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm))
+            has_dept_tok = self._extract_syllabus_program(message, q_norm) in self.syllabus_index.get_programs()
+            if has_reg_tok and has_dept_tok and (has_sem_code or has_sem_word or bool(year_word_match)):
+                is_fresh_syllabus_query = True
 
         if not is_fresh_syllabus_query and not is_short_selection:
-            # User moved to an unrelated query — clear stale syllabus selection state
-            if active_state and not is_short_selection:
+            if active_state:
                 self._syllabus_state.pop(session_id, None)
             return None
 
-        # Extract parameters from the current message
+        # Parse regulation, department, year, and semester from current message
         reg_match = re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm)
         msg_reg = reg_match.group(1) if reg_match else None
         msg_dept = self._extract_syllabus_program(message, q_norm)
 
+        # Also check if message mentioned an unsupported B.Tech/PG dept (e.g., "IT syllabus", "MBA syllabus", "CSIT syllabus")
+        if not msg_dept:
+            fallback_dept = self.query_router.extract_department(re.sub(r"\bfirst\s+year\b", "", q_norm))
+            if fallback_dept:
+                msg_dept = fallback_dept.lower().replace(" ", "-")
+
+        msg_year = year_map.get(year_word_match.group(1)) if year_word_match else None
         msg_sem = None
-        msg_year = year_map.get(year_word_match.group(1)) if (year_word_match and (has_curriculum_kw or is_fresh_syllabus_query or is_short_selection)) else None
-        year_sem_match = re.search(r"\b([1-4])-([12])\b", q_norm)
+        invalid_sem_code: Optional[str] = None
+
+        year_sem_match = re.search(r"\b([1-8])-([12])\b", q_norm)
         if year_sem_match:
-            msg_year = int(year_sem_match.group(1))
+            yr_v = int(year_sem_match.group(1))
             sem_in_yr = int(year_sem_match.group(2))
-            msg_sem = (msg_year - 1) * 2 + sem_in_yr
+            if 1 <= yr_v <= 4:
+                msg_year = yr_v
+                msg_sem = (yr_v - 1) * 2 + sem_in_yr
+            else:
+                invalid_sem_code = f"{yr_v}-{sem_in_yr}"
         else:
-            sem_match = re.search(r"\bsem(?:ester)?\s*([1-8])\b", q_norm)
-            if sem_match:
-                msg_sem = int(sem_match.group(1))
+            # Ordinal semester within year: "third year first semester", "3rd year 1st sem", or "1st sem"
+            ord_sem_in_yr = re.search(r"\b(first|1st|i|second|2nd|ii)\s*sem(?:ester)?\b", q_norm)
+            explicit_sem_num = re.search(r"\bsem(?:ester)?\s*(\d{1,2})\b", q_norm)
+            ord_abs_sem = re.search(r"\b(third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th)\s*sem(?:ester)?\b", q_norm)
+            ord_abs_map = {"third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5, "sixth": 6, "6th": 6, "seventh": 7, "7th": 7, "eighth": 8, "8th": 8}
+
+            effective_year = msg_year or (active_state.get("year") if (active_state and not is_fresh_syllabus_query) else None)
+            if ord_sem_in_yr:
+                sem_token = ord_sem_in_yr.group(1)
+                part_idx = 1 if sem_token in ("first", "1st", "i") else 2
+                if effective_year in (1, 2, 3, 4):
+                    msg_year = effective_year
+                    msg_sem = (effective_year - 1) * 2 + part_idx
+                else:
+                    msg_sem = part_idx
+                    msg_year = 1
+            elif ord_abs_sem:
+                msg_sem = ord_abs_map[ord_abs_sem.group(1)]
                 msg_year = (msg_sem + 1) // 2
+            elif explicit_sem_num:
+                sem_val = int(explicit_sem_num.group(1))
+                if 1 <= sem_val <= 2 and effective_year in (1, 2, 3, 4):
+                    msg_year = effective_year
+                    msg_sem = (effective_year - 1) * 2 + sem_val
+                elif 1 <= sem_val <= 8:
+                    msg_sem = sem_val
+                    msg_year = (sem_val + 1) // 2
+                else:
+                    invalid_sem_code = f"Semester {sem_val}"
 
-        # Direct subject list fast path for legacy "CSE 3-1 subjects" queries without "syllabus"
-        if is_fresh_syllabus_query and not has_syllabus_word and msg_dept in self.syllabus_index.get_programs() and msg_sem and not msg_reg:
-            avail_regs = self.syllabus_index.get_regulations(msg_dept)
-            default_reg = "r25" if (msg_year == 1 and "r25" in avail_regs) else ("r22" if "r22" in avail_regs else avail_regs[0])
-            msg_reg = default_reg
+        # Handle clearly out-of-range semester immediately (e.g. "R22 CSE 5-1" or "Sem 10")
+        if invalid_sem_code:
+            return {
+                "answer": f"**{invalid_sem_code}** isn't a valid B.Tech semester (valid semesters are **1-1** through **4-2**). Please reply with a valid semester code like **3-1**.",
+                "sources": [],
+                "navigation_target": "syllabus",
+                "navigation_url": "/examinations/syllabus",
+                "confidence": 0.5,
+                "query_type": "academic",
+            }
 
-        # State update: fresh syllabus queries reset old selections and keep only newly provided ones;
-        # short continuation replies merge into active session state (or reconstruct from history).
+        # Build / merge state
         if is_fresh_syllabus_query and not is_short_selection:
             state = {
                 "regulation": msg_reg,
@@ -2732,34 +2816,26 @@ class CollegeAssistant:
             }
         else:
             state = dict(active_state or {"regulation": None, "department": None, "year": None, "sem": None})
-            # Reconstruct from conversation history if session state wasn't stored yet
-            if not active_state and conversation_history:
-                for turn in conversation_history[-6:]:
-                    t_norm = self._normalize_syllabus_query(turn.get("content", ""))
-                    if turn.get("role") == "user":
-                        r_m = re.search(r"\b(r25|r22|mlr20|mlr18)\b", t_norm)
-                        if r_m:
-                            state["regulation"] = r_m.group(1)
-                        d_m = self._extract_syllabus_program(turn.get("content", ""), t_norm)
-                        if d_m in self._SYLLABUS_DEPT_ORDER:
-                            state["department"] = d_m
-                        y_m = re.search(r"\b(first|second|third|fourth|final|1st|2nd|3rd|4th)\s*(?:yr|year)?\b", t_norm)
-                        if y_m:
-                            state["year"] = year_map.get(y_m.group(1))
-                        ys_m = re.search(r"\b([1-4])-([12])\b", t_norm)
-                        if ys_m:
-                            state["year"] = int(ys_m.group(1))
-                            state["sem"] = (int(ys_m.group(1)) - 1) * 2 + int(ys_m.group(2))
+            prior_year = state.get("year")
             if msg_reg:
                 state["regulation"] = msg_reg
             if msg_dept:
                 state["department"] = msg_dept
-            if msg_year:
-                state["year"] = msg_year
+            # If user had specified a year earlier (e.g. 3rd year) and now supplied a semester
             if msg_sem:
-                state["sem"] = msg_sem
+                if prior_year and not msg_year and not year_sem_match and msg_sem in (1, 2):
+                    state["sem"] = (prior_year - 1) * 2 + msg_sem
+                    state["year"] = prior_year
+                elif prior_year and msg_year and msg_year != prior_year and not is_fresh_syllabus_query:
+                    # Restrict to prior year if user literally wrote e.g. 1st sem, or allow explicit X-Y while noting if out of year
+                    state["year"] = msg_year
+                    state["sem"] = msg_sem
+                else:
+                    state["sem"] = msg_sem
+                    state["year"] = msg_year or ((msg_sem + 1) // 2)
+            elif msg_year:
+                state["year"] = msg_year
 
-        # Validate compatibility if both dept & reg are known
         reg_key = state.get("regulation")
         dept_key = state.get("department")
         year_num = state.get("year")
@@ -2772,9 +2848,16 @@ class CollegeAssistant:
                 year_num = 1
                 state["year"] = 1
 
-        if dept_key and dept_key not in self.syllabus_index.get_programs():
+        avail_programs = self.syllabus_index.get_programs()
+        if dept_key and dept_key not in avail_programs:
+            valid_dept_labels = ", ".join(self._SYLLABUS_DEPT_LABELS.get(d, d.upper()) for d in self._SYLLABUS_DEPT_ORDER if d in avail_programs)
+            self._syllabus_state.pop(session_id, None)
             return {
-                "answer": f"I couldn't find syllabus data for **{dept_key.upper()}**. Please pick one of the available B.Tech departments to continue.",
+                "answer": (
+                    f"Detailed semester syllabi aren't indexed separately for **{dept_key.upper()}** here yet. "
+                    f"Available departments in our syllabus index: **{valid_dept_labels}**.\n\n"
+                    f"You can also browse all programmes on the [Syllabus Portal](/examinations/syllabus)."
+                ),
                 "sources": [],
                 "navigation_target": "syllabus",
                 "navigation_url": "/examinations/syllabus",
@@ -2782,12 +2865,26 @@ class CollegeAssistant:
                 "query_type": "academic",
             }
 
+        # Validate compatibility when both department and regulation are provided
         if dept_key and reg_key:
-            dept_regs = self.syllabus_index.get_regulations(dept_key)
+            dept_regs = [r for r in self._REGULATION_ORDER if r in self.syllabus_index.get_regulations(dept_key)]
             if reg_key not in dept_regs:
-                # Reset incompatible regulation so user can choose an available regulation for that dept
-                reg_key = None
+                dept_disp = self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper())
+                valid_regs_str = ", ".join(r.upper() for r in dept_regs)
                 state["regulation"] = None
+                self._syllabus_state[session_id] = state
+                return {
+                    "answer": (
+                        f"The **{reg_key.upper()}** regulation isn't available for **{dept_disp}**. "
+                        f"Available regulations for {dept_disp}: **{valid_regs_str}**.\n\n"
+                        f"Please share one of those regulations" + ("" if sem_num else " (and your semester, e.g. `R22 3-1`)") + "."
+                    ),
+                    "sources": [],
+                    "navigation_target": "syllabus",
+                    "navigation_url": "/examinations/syllabus",
+                    "confidence": 0.7,
+                    "query_type": "academic",
+                }
 
         self._syllabus_state[session_id] = state
         selected_snapshot = {
@@ -2796,81 +2893,78 @@ class CollegeAssistant:
             "year": year_num,
             "sem": sem_num,
         }
-        year_label_map = {1: "first-year", 2: "second-year", 3: "third-year", 4: "fourth-year"}
-        yr_text = f" **{year_label_map[year_num]}**" if year_num in year_label_map else ""
+        year_ord_words = {1: "first-year", 2: "second-year", 3: "third-year", 4: "fourth-year"}
+        sem_in_yr_words = {1: "first-semester", 2: "second-semester"}
 
-        # Step 1: Regulation
-        if not reg_key:
-            if dept_key:
-                avail_regs = [r for r in self._REGULATION_ORDER if r in self.syllabus_index.get_regulations(dept_key)]
-                dept_disp = self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper())
-                intro = f"To view the **{dept_disp}**{yr_text} syllabus, please select your **Regulation** first:"
+        # Consolidated Single Clarification Prompt when ANY of reg_key / dept_key / sem_num is missing
+        if not reg_key or not dept_key or not sem_num:
+            missing_lines: List[str] = []
+            example_parts: List[str] = []
+            if not reg_key:
+                avail_regs_list = (
+                    [r.upper() for r in self._REGULATION_ORDER if r in self.syllabus_index.get_regulations(dept_key)]
+                    if dept_key
+                    else ["R25", "R22", "MLR20", "MLR18"]
+                )
+                missing_lines.append(f"- **Regulation:** e.g. R22 (available: {', '.join(avail_regs_list)})")
+                example_parts.append("R22")
             else:
-                all_regs = {r for prog in self.syllabus_index.get_programs() for r in self.syllabus_index.get_regulations(prog)}
-                avail_regs = [r for r in self._REGULATION_ORDER if r in all_regs]
-                if year_num and not sem_num:
-                    s1, s2 = (year_num - 1) * 2 + 1, (year_num - 1) * 2 + 2
-                    intro = f"To view the{yr_text} syllabus (Semester {s1} / {year_num}-1 and Semester {s2} / {year_num}-2), please select your **Regulation** first:"
-                elif sem_num:
-                    sem_code = self._SEM_LABELS.get(sem_num, f"Sem {sem_num}").split()[0]
-                    intro = f"To view the **Semester {sem_num} ({sem_code})** syllabus — before selecting your department — please select your **Regulation** first:"
+                example_parts.append(reg_key.upper())
+
+            if not dept_key:
+                missing_lines.append("- **Department:** e.g. CSE (CSE, AIML, CSE-DS, ECE, EEE, Mechanical, Aeronautical)")
+                example_parts.append("CSE")
+            else:
+                example_parts.append(self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper()))
+
+            if not sem_num:
+                if year_num in (1, 2, 3, 4):
+                    sem_example = f"{year_num}-1"
+                    sem_choices = f"{year_num}-1 or {year_num}-2"
+                    missing_lines.append(f"- **Semester:** {sem_choices}")
                 else:
-                    intro = "Please select your **Regulation** first to browse the MLRIT syllabus:"
-            options = [
-                {"label": r.upper(), "value": r, "message": f"Select regulation {r.upper()}"}
-                for r in avail_regs
-            ]
-            return {
-                "answer": intro,
-                "sources": [],
-                "navigation_target": "syllabus",
-                "navigation_url": None,
-                "syllabus_ui": {
-                    "step": "regulation",
-                    "step_number": 1,
-                    "title": "Step 1 — Select Regulation",
-                    "selected": selected_snapshot,
-                    "options": options,
-                    "complete_pdf": None,
-                    "syllabus_page_url": "/examinations/syllabus",
-                    "courses": [],
-                },
-                "confidence": 1.0,
-                "query_type": "academic",
-            }
+                    sem_example = "3-1"
+                    missing_lines.append("- **Semester:** e.g. 3-1")
+                example_parts.append(sem_example)
 
-        # Step 2: Department
-        if not dept_key:
-            avail_depts = [
-                d for d in self._SYLLABUS_DEPT_ORDER
-                if d in self.syllabus_index.get_programs() and reg_key in self.syllabus_index.get_regulations(d)
-            ]
-            if year_num and not sem_num:
-                s1, s2 = (year_num - 1) * 2 + 1, (year_num - 1) * 2 + 2
-                intro = f"**{reg_key.upper()}** regulation selected. Next, select your **Department** for the{yr_text} syllabus (Semester {s1} & Semester {s2}):"
-            elif sem_num:
-                intro = f"**{reg_key.upper()}** regulation selected for **{self._SEM_LABELS.get(sem_num, f'Sem {sem_num}')}** syllabus. Next, select your **Department**:"
+            example_combined = " ".join(example_parts)
+
+            known_bits: List[str] = []
+            if reg_key:
+                known_bits.append(reg_key.upper())
+            if dept_key:
+                known_bits.append(self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper()))
+            if sem_num:
+                known_bits.append(self._SEM_LABELS.get(sem_num, f"Sem {sem_num}").split()[0])
+            elif year_num in year_ord_words:
+                known_bits.append(f"{year_ord_words[year_num]} (Semester {year_num}-1 or {year_num}-2)")
+
+            if not known_bits:
+                lead = "Sure! Please provide your regulation, department, and semester so I can find the correct syllabus."
             else:
-                intro = f"**{reg_key.upper()}** regulation selected. Next, please select your **Department** to browse the syllabus:"
-            options = [
-                {
-                    "label": self._SYLLABUS_DEPT_LABELS.get(d, d.upper()),
-                    "value": d,
-                    "message": f"Select department {self._SYLLABUS_DEPT_LABELS.get(d, d.upper())}",
-                }
-                for d in avail_depts
-            ]
+                lead = f"Got it — you're looking for the **{' '.join(known_bits)}** syllabus. Please provide the remaining details together:"
+
+            only_missing_example = " ".join(
+                p for p, needed in zip(example_parts, [not reg_key, not dept_key, not sem_num]) if needed
+            )
+            closing = (
+                f"You can send them together, like `{only_missing_example or example_combined}`."
+                if known_bits
+                else f"You can send all three together, like `{example_combined}`."
+            )
+
+            answer = f"{lead}\n\n" + "\n".join(missing_lines) + f"\n\n{closing}"
             return {
-                "answer": intro,
+                "answer": answer,
                 "sources": [],
                 "navigation_target": "syllabus",
                 "navigation_url": None,
                 "syllabus_ui": {
-                    "step": "department",
-                    "step_number": 2,
-                    "title": "Step 2 — Select Department",
+                    "step": "prompt",
+                    "step_number": 1,
+                    "title": "Syllabus Lookup",
                     "selected": selected_snapshot,
-                    "options": options,
+                    "options": [],
                     "complete_pdf": None,
                     "syllabus_page_url": "/examinations/syllabus",
                     "courses": [],
@@ -2879,69 +2973,62 @@ class CollegeAssistant:
                 "query_type": "academic",
             }
 
-        # Step 3: Semester (filtered to selected year if specified)
+        # Validate semester availability for selected dept & regulation
         dept_disp = self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper())
         avail_sems = sorted(self.syllabus_index.data.get(dept_key, {}).get(reg_key, {}).keys())
-        if year_num and not sem_num:
-            expected_pair = {(year_num - 1) * 2 + 1, (year_num - 1) * 2 + 2}
-            filtered_sems = [s for s in avail_sems if s in expected_pair]
-            if filtered_sems:
-                avail_sems = filtered_sems
-
-        if not sem_num:
-            yr_note = f" ({year_label_map[year_num]})" if year_num in year_label_map else ""
-            intro = f"**{reg_key.upper()} — {dept_disp}**{yr_note} syllabus selected. Now choose a **Semester**:"
-            options = [
-                {
-                    "label": self._SEM_LABELS.get(s, f"Sem {s}"),
-                    "value": str(s),
-                    "message": f"Select semester {self._SEM_LABELS.get(s, f'Sem {s}')}",
-                }
-                for s in avail_sems
-            ]
+        if sem_num not in avail_sems:
+            sem_code = self._SEM_LABELS.get(sem_num, f"Sem {sem_num}").split()[0]
+            valid_sem_codes = ", ".join(self._SEM_LABELS.get(s, f"Sem {s}").split()[0] for s in avail_sems)
+            state["sem"] = None
+            self._syllabus_state[session_id] = state
             return {
-                "answer": intro,
+                "answer": (
+                    f"The **{reg_key.upper()} {dept_disp}** syllabus for **Semester {sem_code}** isn't published in our records yet.\n\n"
+                    f"Available semesters for {dept_disp} ({reg_key.upper()}): **{valid_sem_codes}**.\n\n"
+                    f"You can pick one of those semesters or browse the [Syllabus Portal](/departments/syllabus/{dept_key}/{reg_key})."
+                ),
                 "sources": [],
                 "navigation_target": "syllabus",
-                "navigation_url": None,
-                "syllabus_ui": {
-                    "step": "semester",
-                    "step_number": 3,
-                    "title": "Step 3 — Select Semester",
-                    "selected": selected_snapshot,
-                    "options": options,
-                    "complete_pdf": None,
-                    "syllabus_page_url": f"/departments/syllabus/{dept_key}/{reg_key}",
-                    "courses": [],
-                },
-                "confidence": 1.0,
+                "navigation_url": f"/departments/syllabus/{dept_key}/{reg_key}",
+                "confidence": 0.6,
                 "query_type": "academic",
             }
 
-        # Step 4: Syllabus Result & PDF Button(s)
+        # All 3 validated -> Return direct syllabus hyperlink + subject breakdown
         courses = self.syllabus_index.get_courses(dept_key, reg_key, sem_num)
         complete_pdf = self._resolve_complete_syllabus_pdf(dept_key, reg_key)
         sem_label = self._SEM_LABELS.get(sem_num, f"Semester {sem_num}")
+        sem_code = sem_label.split()[0]
+        yr_idx = (sem_num + 1) // 2
+        sem_idx = 1 if sem_num % 2 == 1 else 2
+        prose_desc = f"{year_ord_words.get(yr_idx, f'Year {yr_idx}')}, {sem_in_yr_words.get(sem_idx, f'Sem {sem_idx}')}"
         page_url = f"/departments/syllabus/{dept_key}/{reg_key}"
 
-        if courses:
-            lines = [f"**{dept_disp} — {reg_key.upper()} — {sem_label} (Semester {sem_num})** Syllabus:\n"]
-            for c in courses:
-                lines.append(f"- **{c['code']}** — {c['title']}")
-            if complete_pdf:
-                lines.append(f"\nYou can download the complete syllabus PDF or open individual subject PDFs below.")
-            answer = "\n".join(lines)
+        lines = [f"Here's your **{reg_key.upper()} {dept_disp}** {prose_desc} syllabus."]
+        if complete_pdf:
+            lines.append(f"[View {reg_key.upper()} {dept_disp} {sem_code} syllabus]({complete_pdf['url']})")
         else:
-            answer = f"I couldn't find semester {sem_num} subjects for **{dept_disp} ({reg_key.upper()})** in the syllabus index."
+            lines.append(f"You can open the syllabus details on the [{dept_disp} {reg_key.upper()} Syllabus page]({page_url}).")
+
+        if courses:
+            lines.append("**Subjects included:**")
+            for c in courses:
+                if c.get("pdf"):
+                    lines.append(f"- [{c['code']} — {c['title']}]({c['pdf']})")
+                else:
+                    lines.append(f"- **{c['code']}** — {c['title']}")
+
+        # Clear active prompt once syllabus lookup completes cleanly
+        self._syllabus_state.pop(session_id, None)
 
         return {
-            "answer": answer,
+            "answer": "\n\n".join(lines[:2]) + ("\n\n" + "\n".join(lines[2:]) if len(lines) > 2 else ""),
             "sources": [],
             "navigation_target": "syllabus",
             "navigation_url": None,
             "syllabus_ui": {
                 "step": "result",
-                "step_number": 4,
+                "step_number": 2,
                 "title": f"{dept_disp} · {reg_key.upper()} · {sem_label}",
                 "selected": selected_snapshot,
                 "options": [],
@@ -2952,7 +3039,7 @@ class CollegeAssistant:
                     for c in courses if c.get("code") and c.get("title")
                 ],
             },
-            "confidence": 1.0 if courses else 0.0,
+            "confidence": 1.0 if courses else 0.7,
             "query_type": "academic",
         }
 

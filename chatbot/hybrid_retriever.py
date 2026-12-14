@@ -55,23 +55,23 @@ _COMPLEX_QUERY_MARKERS = re.compile(
     r"\b(compare|comparison|versus|vs\.?|difference between|better than|"
     r"pros and cons|advantages and disadvantages)\b"
 )
-_SIMPLE_QUERY_MAX_WORDS = 9
+_SIMPLE_QUERY_MAX_WORDS = 14
 
 
 def _is_simple_intent_query(query: str) -> bool:
-    """Intent-based reranker bypass: a short, single-clause factual question
-    with no comparison/multi-entity marker doesn't need cross-encoder
-    disambiguation — the fused vector+BM25 order already resolves it."""
+    """Intent-based reranker bypass: a short/moderate single-clause factual question
+    with no comparison marker doesn't need cross-encoder disambiguation — the
+    RRF-fused vector+BM25+live order already resolves it fast without 10s+ CPU overhead."""
     if _is_simple_query(query):
         return True
-    words = re.findall(r"[a-z']+", query.lower())
+    q_low = query.lower()
+    words = re.findall(r"[a-z']+", q_low)
     if not words or len(words) > _SIMPLE_QUERY_MAX_WORDS:
         return False
-    if _COMPLEX_QUERY_MARKERS.search(query.lower()):
+    if _COMPLEX_QUERY_MARKERS.search(q_low):
         return False
-    # More than one '?' or a conjunction joining two separate asks ("and who is
-    # the HOD") still benefits from reranking to sort out which chunk answers what.
-    if query.count("?") > 1 or " and " in query.lower():
+    # Multiple questions or compound interrogatives ("and who is...", "and what are...") still rerank
+    if query.count("?") > 1 or re.search(r"\band\s+(?:who|what|which|when|where|how)\b", q_low):
         return False
     return True
 
@@ -215,22 +215,11 @@ class HybridRetriever:
     @staticmethod
     def _choose_channels(query: str, force_rerank: bool) -> tuple:
         """
-        Smarter Hybrid Retrieval — picks which retrieval channels a query
-        actually needs instead of always paying for vector + BM25 + cross-encoder:
-
-        - forced rerank (e.g. comparison intent): full hybrid, both channels.
-        - short, single-topic factual query (already bypasses the cross-encoder
-          — see _is_simple_intent_query): keyword lookup, BM25 alone is reliable
-          and skips the embedding-search cost too.
-        - everything else (semantic/complex phrasing): full hybrid, both channels,
-          fused order handed to the caller's simple-intent/rerank decision.
-
-        Returns (use_vector, use_bm25).
+        Keep both semantic vector search and BM25 active concurrently (vector
+        embedding lookup takes <30ms on the thread pool and preserves recall on
+        paraphrased or newly discovered pages), while reserving CPU cross-encoder
+        reranking strictly for complex/comparison queries.
         """
-        if force_rerank:
-            return True, True
-        if _is_simple_intent_query(query):
-            return False, True
         return True, True
 
     def retrieve(
@@ -320,15 +309,16 @@ class HybridRetriever:
         try:
             with profiler.stage("Cross Encoder"):
                 encoder = self._get_cross_encoder()
-                pairs = [(query, doc.page_content) for doc in candidates]
+                rerank_pool = candidates[:8]
+                pairs = [(query, doc.page_content) for doc in rerank_pool]
                 rerank_scores = encoder.predict(pairs, batch_size=len(pairs))
-                reranked = sorted(zip(candidates, rerank_scores), key=lambda cs: cs[1], reverse=True)
+                reranked = sorted(zip(rerank_pool, rerank_scores), key=lambda cs: cs[1], reverse=True)
             t3 = time.perf_counter()
             logger.info(
                 f"[timing] retrieve: channels={channel_label} search={1000*(t1-t0):.0f}ms "
                 f"fuse={1000*(t2-t1):.0f}ms rerank={1000*(t3-t2):.0f}ms query='{query[:60]}'"
             )
-            reranked_docs = [doc for doc, _ in reranked]
+            reranked_docs = [doc for doc, _ in reranked] + candidates[8:]
             return self._ensure_source_diversity(reranked_docs[:k], reranked_docs, live_docs, k)
         except Exception as e:
             logger.warning(f"Re-ranking failed, falling back to fused order: {e}")
