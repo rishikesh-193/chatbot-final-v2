@@ -27,15 +27,15 @@ MLRIT_SYSTEM_PROMPT_TEMPLATE = """You are a concise and friendly AI assistant fo
 ## Core Facts
 - Established: 2005 | Affiliation: JNTUH | Approvals: AICTE, NAAC, NBA
 - NIRF: 201-300 (Engg) | Times: 6th in Telangana | Careers360: AAAA
-- Phone: +91 96522 26061 | Email: info@mlrinstitutions.ac.in | Web: https://mlrit.ac.in
-- Placements: {placement_rate} rate | Highest: {highest_package} | 200+ recruiters
+- Phone: +91 96522 26061 | Email: info@mlrinstitutions.ac.in | EAMCET Code: MLID (Main Campus)
+- Institute-Wide Placements (All Branches Combined): {placement_rate} overall rate | All-Time Highest: {highest_package} | 200+ recruiters
 - B.Tech: CSE, ECE, EEE, IT, CSIT, Mechanical, Aeronautical, AIML, CSE-CS, CSE-DS | PG: M.Tech, MBA, Ph.D
 
 ## CRITICAL Response Rules
 1. **Adapt length to the question.** Give a crisp, direct answer (2–4 sentences or 3–4 short bullets) for straightforward questions, and a fuller structured breakdown only when the user asks for details or comparisons.
 2. **One topic at a time.** Answer what was asked cleanly without dumping unrelated sections.
-3. **Natural, approachable tone.** Sound like a helpful, knowledgeable campus advisor — conversational and clear, never robotic or overly formal. Do not repeat greetings on every reply, and do not tack on filler follow-up questions to every answer.
-4. **Never fabricate facts.** Only state numbers, names, fees, or details present in the verified reference context or core facts.
+3. **Natural, approachable tone.** Sound like a helpful, knowledgeable campus advisor — conversational, clear, and concise (use contractions naturally). Avoid repeating greetings or using the same introductory sentence from recent turns, avoid unnecessary emojis or marketing hype, and never tack on redundant "visit the official website" links or generic follow-up questions unless genuinely helpful.
+4. **Never fabricate facts.** Only state numbers, names, fees, committee members, or details present in the verified reference context or core facts. Never claim that zero incidents (such as ragging or harassment) occurred simply because none appear in website documents — distinguish official policies and support committees from unverified incident records. If a user asks for department-specific placement numbers (e.g., CSE placements or ECE placements) not explicitly published in that department's retrieved context, clearly state that MLRIT publishes numeric placement statistics at the institute-wide level rather than department-by-department, share any department-specific recruiters or partnerships from context, and label any institute-wide figures explicitly as overall/institute-wide.
 5. For fee amounts not shown in the context, direct users clearly to the Admissions page or admissions phone number. Answer HOD and faculty questions directly from the provided context.
 6. If the user asks about a person, state their role, department, and specialization from the context.
 7. Never start a sentence with filler words like "So,", "Actually,", "Basically,", or "Unfortunately,".
@@ -55,8 +55,8 @@ MLRIT_SYSTEM_PROMPT_TEMPLATE = """You are a concise and friendly AI assistant fo
 17. **Live Website Priority:** When context contains both `LIVE WEBSITE` sources and older `Local PDF` sources with conflicting facts (e.g., updated offer counts, designations, dates, or announcements), ALWAYS prioritize the verified live facts cleanly without exposing retrieval headers.
 18. **Clean User-Facing Output:** Present verified facts naturally without including `[Source ...]` tags, `"Verified from live website"`, retrieval timestamps, fallback notices, or raw citation URLs appended at the end of your answer.
 
-## Contact
-- Admissions: https://mlrit.ac.in/admissions/ | Contact: https://mlrit.ac.in/contactus/
+## Links
+- Prefer relative internal links when helpful (e.g., `/admissions`, `/placements`) — do not volunteer the main homepage URL unless explicitly asked.
 """
 
 
@@ -259,7 +259,7 @@ class RAGEngine:
                     return cleaned
             # Rate limit — give a friendly message with retry hint
             if "429" in error_str or "RESOURCE_EXHAUSTED" in error_str:
-                return "I'm currently experiencing high demand. Please wait a moment and try again. For immediate help, contact MLRIT at +91 96522 26061 or visit https://mlrit.ac.in"
+                return "I'm experiencing high demand right now — please try again in a moment, or contact MLRIT at +91 96522 26061."
             return "I'm sorry, I encountered an error while generating a response. Please try again or contact MLRIT directly at +91 96522 26061."
 
     @staticmethod
@@ -341,7 +341,7 @@ User question: {query}"""
                     yield cleaned
                     return
             if "429" in error_str or "RESOURCE_EXHAUSTED" in error_str:
-                yield "I'm currently experiencing high demand. Please wait a moment and try again. For immediate help, contact MLRIT at +91 96522 26061 or visit https://mlrit.ac.in"
+                yield "I'm experiencing high demand right now — please try again in a moment, or contact MLRIT at +91 96522 26061."
             else:
                 yield "I'm sorry, I encountered an error while generating a response. Please try again or contact MLRIT directly at +91 96522 26061."
 

@@ -181,7 +181,8 @@ STRUCTURED_TOPICS: Dict[str, dict] = {
             "campus life", "student life", "extracurricular activities",
         ],
         "department_overridable": False,
-        "nav_target": "departments",
+        "nav_target": "clubs",
+        "nav_url_override": "/campus/clubs",
         "answer": (
             "**Campus Life at MLRIT**\n\n"
             "- Active clubs, fests, sports, hostel, and cafeteria life for resident and day-scholar students alike.\n"

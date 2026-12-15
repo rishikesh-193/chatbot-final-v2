@@ -74,11 +74,12 @@ LIVE_WEB_USER_AGENT = os.getenv(
 LIVE_WEB_TIMEOUT_SECONDS = float(os.getenv("LIVE_WEB_TIMEOUT_SECONDS", "6.0"))
 LIVE_WEB_MAX_RETRIES = int(os.getenv("LIVE_WEB_MAX_RETRIES", "2"))
 LIVE_WEB_MAX_PAGE_BYTES = int(os.getenv("LIVE_WEB_MAX_PAGE_BYTES", str(2 * 1024 * 1024)))
+LIVE_WEB_MAX_PDF_BYTES = int(os.getenv("LIVE_WEB_MAX_PDF_BYTES", str(20 * 1024 * 1024)))
 LIVE_WEB_MAX_TEXT_CHARS = int(os.getenv("LIVE_WEB_MAX_TEXT_CHARS", "15000"))
 LIVE_WEB_CACHE_TTL_SECONDS = float(os.getenv("LIVE_WEB_CACHE_TTL_SECONDS", "300"))
 LIVE_WEB_DISCOVERY_TTL_SECONDS = float(os.getenv("LIVE_WEB_DISCOVERY_TTL_SECONDS", "1800"))
 LIVE_WEB_RATE_LIMIT_RPS = float(os.getenv("LIVE_WEB_RATE_LIMIT_RPS", "5.0"))
-LIVE_WEB_MAX_DISCOVER_PAGES = int(os.getenv("LIVE_WEB_MAX_DISCOVER_PAGES", "120"))
+LIVE_WEB_MAX_DISCOVER_PAGES = int(os.getenv("LIVE_WEB_MAX_DISCOVER_PAGES", "220"))
 LIVE_WEB_INDEX_DIR = os.getenv(
     "LIVE_WEB_INDEX_DIR",
     os.path.join(CHROMA_PERSIST_DIR, "live_web_cache"),
@@ -87,7 +88,7 @@ LIVE_WEB_TRUSTED_HOSTS = [
     h.strip().lower()
     for h in os.getenv(
         "LIVE_WEB_TRUSTED_HOSTS",
-        "mlrit.ac.in,www.mlrit.ac.in",
+        "mlrit.ac.in,www.mlrit.ac.in,files.mlrit.ac.in",
     ).split(",")
     if h.strip()
 ]
@@ -96,14 +97,26 @@ LIVE_WEB_TRUSTED_HOSTS = [
 WEBSITE_ROUTES = {
     "home": "/",
     "admissions": "/admissions",
+    "eligibility": "/admissions/eligibility",
+    "b-category": "/admissions/b-category",
+    "management-quota": "/admissions/b-category",
+    "counselling": "/admissions/counselling",
+    "how-to-apply": "/admissions/how-to-apply",
     "placements": "/placements",
-    "faculty": "/departments/cse#all-faculty",
+    "placement-statistics": "/placements/statistics",
+    "recruiters": "/placements/recruiters",
+    "certifications": "/placements/global-certification",
+    "mous": "/placements/mous",
     "contact": "https://mlrit.ac.in/contactus/",
-    "fees": "/admissions",
-    "scholarships": "https://mlrit.ac.in/scholarships/",
+    "fees": "/admissions/fees",
+    "fee-structure": "/admissions/fees",
+    "scholarships": "/admissions/scholarships",
     "cse": "/departments/cse",
     "ece": "/departments/ece",
     "eee": "/departments/eee",
+    "it": "/departments/it",
+    "csit": "/departments/csit",
+    "hs": "/departments/hs",
     "mechanical": "/departments/mechanical",
     "aeronautical": "/departments/aeronautical",
     "aiml": "/departments/aiml",
@@ -114,6 +127,10 @@ WEBSITE_ROUTES = {
     "chronicles": "/chronicles",
     "academics": "/academics",
     "examinations": "/examinations",
+    "timetable": "/examinations/timetable",
+    "syllabus": "/examinations/syllabus",
+    "regulations": "/examinations/regulations",
+    "results": "/examinations/fee-results",
     "departments": "/departments/ug",
     "iqac": "/iqac",
     "naac": "/iqac/naac",
@@ -121,7 +138,7 @@ WEBSITE_ROUTES = {
     "nirf": "https://mlrit.ac.in/nirf-ranked-institution/",
     "research": "/research",
     "publications": "/research/publications",
-    "sports": "/campus/sports",
+    "sports": "/student-life/sports",
     "hostel": "/campus/hostels",
     "cafeteria": "/campus/cafeteria",
     "clubs": "/campus/clubs",
@@ -140,11 +157,37 @@ WEBSITE_ROUTES = {
     "mandatory-disclosures": "/mandatory-disclosures",
     "disclosures": "/mandatory-disclosures",
     "principal": "/about/messages/principal",
+    "committees": "/about/internal-governance",
+    "anti-ragging": "https://files.mlrit.ac.in/uploads/Committees/Anti-Ragging_Disciplinary_Committee.pdf",
+    "sc-st": "https://files.mlrit.ac.in/uploads/Committees/SC-ST_Committee.pdf",
+    "icc": "https://files.mlrit.ac.in/ICC_Committee.pdf",
+    "women-cell": "https://files.mlrit.ac.in/uploads/Committees/Women's_Empowerment_Cell.pdf",
+    "student-counsellor": "https://files.mlrit.ac.in/uploads/Committees/Student_Counsellor.pdf",
+    "iic": "https://files.mlrit.ac.in/uploads/Committees/Institution_Industry_Cell.pdf",
+    "rti": "https://files.mlrit.ac.in/uploads/Committees/RTI_Committee.pdf",
+    "grievance": "https://mlrit.edugrievance.com/",
+    "policies": "/admissions/policies",
+    "citizen-charter": "/examinations/citizen-charter",
+    "student-life": "/student-life/facilities",
+    "instagram": "https://www.instagram.com/mlritofficial/",
+    "linkedin": "https://www.linkedin.com/school/mlr-institute-of-technology/",
+    "facebook": "https://www.facebook.com/Mlrit/",
+    "youtube": "https://www.youtube.com/channel/UCAfZfemyTCM-965RZy6QiGA",
+    "twitter": "https://x.com/mlritin",
+    "x": "https://x.com/mlritin",
+    "brochure": "https://files.mlrit.ac.in/uploads/Brochure26.pdf",
+    "campushub": "https://campushub.mlrit.ac.in/",
+    "lms": "https://lms.mlrit.ac.in/",
+    "exam-portal": "https://exams.mlrinstitutions.ac.in/",
+    "obe": "https://103.15.62.235/ioncudos_mlrit_tier1/",
+    "naac-ssr": "https://naac.mlrit.ac.in/",
 }
 
 # College Knowledge Base
 COLLEGE_INFO = {
     "name": "MLR Institute of Technology (MLRIT)",
+    "eamcet_code": "MLID",
+    "campus": "First / Main Campus (Dundigal, Hyderabad)",
     "location": "Dundigal, Hyderabad, Telangana",
     "established": "2005",
     "type": "Private Engineering College",

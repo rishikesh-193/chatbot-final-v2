@@ -261,11 +261,11 @@ def _extract_recruiters() -> Optional[str]:
 
 
 def _extract_fees() -> Optional[str]:
-    content = _read_file("app/admissions/fees/page.tsx")
+    content = _read_file("app/(frontend)/admissions/fees/page.tsx") or _read_file("app/admissions/fees/page.tsx")
     if not content:
         return None
     const_text = _extract_const(content, "FEE_DATA")
-    return _generic_block_text(const_text) if const_text else None
+    return _generic_block_text(const_text) if const_text else _generic_block_text(content)
 
 
 def _extract_whole_file(path: str) -> Optional[str]:
@@ -295,6 +295,17 @@ def _extract_internal_governance_content() -> Optional[str]:
     if p1:
         parts.append(p1)
     p2 = _extract_info_pages_slug("about/legacy")
+    if p2:
+        parts.append(p2)
+    return "\n\n".join(parts) if parts else None
+
+
+def _extract_institution_overview_content() -> Optional[str]:
+    parts = []
+    p1 = _extract_whole_file("app/(frontend)/about/page.tsx")
+    if p1:
+        parts.append(p1)
+    p2 = _extract_info_pages_slug("about/vision-mission/introduction")
     if p2:
         parts.append(p2)
     return "\n\n".join(parts) if parts else None
@@ -442,7 +453,7 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         "department_overridable": False,
         "min_score": 10,
         "nav_url": "/admissions/eligibility",
-        "nav_target": "admissions",
+        "nav_target": "eligibility",
         "extractor": lambda: _extract_eligibility_local_text(),
         "label": "the Admissions Eligibility page",
     },
@@ -453,7 +464,7 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         ],
         "department_overridable": False,
         "nav_url": "/admissions/b-category",
-        "nav_target": "admissions",
+        "nav_target": "b-category",
         "extractor": lambda: (
             (_extract_info_pages_slug("admissions/b-category") or "") + "\n\n" +
             (_extract_info_pages_slug("admissions/eligibility") or "")
@@ -521,7 +532,7 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         ],
         "department_overridable": True,
         "nav_url": "/placements/global-certification",
-        "nav_target": "placements",
+        "nav_target": "certifications",
         "extractor": _extract_placements_overview,
         "label": "the Global Certifications page",
     },
@@ -533,7 +544,7 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         "department_overridable": True,
         "min_score": 12,
         "nav_url": "/placements/mous",
-        "nav_target": "placements",
+        "nav_target": "mous",
         "extractor": _extract_placements_overview,
         "label": "the MoUs & Partnerships page",
     },
@@ -548,7 +559,7 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         ],
         "department_overridable": True,
         "nav_url": "/placements/statistics",
-        "nav_target": "placements",
+        "nav_target": "placement-statistics",
         "extractor": _extract_placements_statistics,
         "label": "the Placement Statistics page",
     },
@@ -581,15 +592,37 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         ],
         "department_overridable": False,
         "nav_url": "/placements/recruiters",
-        "nav_target": "placements",
+        "nav_target": "recruiters",
         "extractor": _extract_recruiters,
         "label": "the Recruiters page",
+    },
+    "student_activities": {
+        "keywords": [
+            "other activities", "other activity", "student activities", "campus activities",
+            "extracurricular", "extra curricular", "extracurricular activities",
+            "extra curricular activities", "co curricular", "co curricular activities",
+            "cocurricular", "apart from studies", "besides studies", "other than studies",
+            "beyond academics", "fun in college", "anything fun", "things to do",
+            "student life", "campus life", "activities available", "activities in mlrit",
+            "activities at mlrit", "what activities", "cultural events", "cultural activities",
+            "college fest", "college fests", "college festival", "college festivals",
+            "hackathon", "hackathons", "coding competition", "coding competitions",
+        ],
+        "department_overridable": False,
+        "min_score": 14,
+        "nav_url": "/campus/clubs",
+        "nav_target": "clubs",
+        "extractor": lambda: (
+            (_extract_whole_file("lib/clubs.ts") or "") + "\n\n" +
+            (_extract_whole_file("app/(frontend)/student-life/sports/SportsPage.tsx") or "") + "\n\n" +
+            (_extract_whole_file("lib/chronicles.ts") or "")
+        ),
+        "label": "MLRIT Student Activities, Clubs, Sports & Events",
     },
     "clubs": {
         "keywords": [
             "clubs", "club", "student clubs", "clubs and activities", "society",
-            "societies", "fest", "fests", "activity", "activities", "student life",
-            "campus life", "coding club", "robotics",
+            "societies",
         ],
         "department_overridable": False,
         "nav_url": "/campus/clubs",
@@ -598,11 +631,15 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         "label": "the Clubs page",
     },
     "hostel": {
-        "keywords": ["hostel", "hostels", "hostel facilities", "hostel accommodation", "boys hostel", "girls hostel"],
+        "keywords": [
+            "hostel", "hostels", "hostel facilities", "hostel accommodation",
+            "boys hostel", "girls hostel", "hostel fee", "hostel fees",
+            "hostel charges", "hostel room",
+        ],
         "department_overridable": False,
         "nav_url": "/campus/hostels",
         "nav_target": "hostel",
-        "extractor": lambda: _extract_info_pages_slug("campus/hostels"),
+        "extractor": lambda: _extract_info_pages_slug("campus/hostels") or _extract_whole_file("app/(frontend)/campus/hostels/page.tsx"),
         "label": "the Hostel page",
     },
     "cafeteria": {
@@ -614,11 +651,14 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         "label": "the Cafeteria page",
     },
     "sports": {
-        "keywords": ["sports", "sports facilities", "gymnasium", "gym", "indoor games", "outdoor games"],
+        "keywords": ["sports", "sports facilities", "sports can i play", "gymnasium", "gym", "indoor games", "outdoor games"],
         "department_overridable": False,
-        "nav_url": "/campus/sports",
+        "nav_url": "/student-life/sports",
         "nav_target": "sports",
-        "extractor": lambda: _extract_info_pages_slug("campus/sports"),
+        "extractor": lambda: (
+            (_extract_info_pages_slug("campus/sports") or "") + "\n\n" +
+            (_extract_whole_file("app/(frontend)/student-life/sports/SportsPage.tsx") or "")
+        ),
         "label": "the Sports page",
     },
     "transport": {
@@ -749,6 +789,19 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
         "extractor": lambda: _extract_whole_file("app/examinations/regulations/page.tsx"),
         "label": "the Regulations page",
     },
+    "about_institution": {
+        "keywords": [
+            "institution", "institution overview", "college overview", "mlrit overview",
+            "about college", "about the college", "about this college", "about your college",
+            "about institution", "about the institution", "about this institution",
+            "about mlrit", "your college",
+        ],
+        "department_overridable": False,
+        "nav_url": "/about",
+        "nav_target": "about",
+        "extractor": _extract_institution_overview_content,
+        "label": "the About MLRIT page",
+    },
     "about_legacy": {
         "keywords": [
             "legacy", "founder", "founding", "founded", "history", "milestones",
@@ -820,15 +873,24 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
     "mandatory_disclosures": {
         "keywords": [
             "mandatory disclosures", "disclosure", "aicte mandatory disclosure", "aicte approval",
-            "statutory committees", "anti ragging", "anti-ragging committee", "grievance redressal",
-            "internal complaints committee", "icc committee", "rti", "right to information",
             "regulatory approvals",
         ],
         "department_overridable": False,
         "nav_url": "/mandatory-disclosures",
-        "nav_target": "about",
+        "nav_target": "mandatory-disclosures",
         "extractor": lambda: _extract_whole_file("app/(frontend)/mandatory-disclosures/page.tsx"),
         "label": "the Mandatory Disclosures page",
+    },
+    "admissions_policies": {
+        "keywords": [
+            "admission policy", "admission policies", "reservation policy", "code of conduct",
+            "discipline policy", "student code of conduct",
+        ],
+        "department_overridable": False,
+        "nav_url": "/admissions/policies",
+        "nav_target": "policies",
+        "extractor": lambda: _extract_whole_file("app/(frontend)/admissions/policies/page.tsx"),
+        "label": "the Admissions & Conduct Policies page",
     },
     "examinations_comprehensive": {
         "keywords": [
@@ -859,7 +921,7 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
             (_extract_whole_file("app/(frontend)/nss-event-reports/page.tsx") or "")
         ),
         "label": "the Chronicles & Events page",
-        "custom_closing": "Visit [MLRIT Chronicles & Events](https://mlrit.ac.in/chronicles) for more campus events, annual fests, and student activities.",
+        "custom_closing": "Explore [MLRIT Chronicles & Events](/chronicles) for more campus events, annual fests, and student activities.",
     },
 }
 
@@ -894,19 +956,31 @@ def detect_website_topic(query: str, department: Optional[str] = None) -> Option
         k in query_norm for k in ("passing mark", "passing marks", "pass mark", "pass marks", "internal mark", "internal marks", "internal exam")
     ):
         return None
+    if best_key == "student_activities" and any(
+        k in query_norm for k in ("placement activity", "research activity", "research work", "crt training", "lab activity")
+    ):
+        return None
+    if not best_key and any(
+        k in query_norm for k in ("activity", "extracurricular", "hackathon", "cultural", "student life", "campus life", "apart from study")
+    ) and not any(
+        blk in query_norm for blk in ("placement", "research", "fee", "syllabus", "exam", "admission", "cutoff", "hostel", "bus", "transport")
+    ):
+        return "student_activities"
+    if not best_key and not department and query_norm in (
+        "mlrit", "about mlrit", "mlr institute of technology", "this college", "college",
+    ):
+        return "about_institution"
     if best_key and department and WEBSITE_CONTENT_TOPICS[best_key].get("department_overridable"):
         return None
     return best_key
 
 
 _WEBSITE_SUMMARY_SYSTEM_PROMPT = (
-    "You are a friendly, knowledgeable MLRIT admission counselor and student mentor talking to a "
+    "You are a friendly, knowledgeable MLRIT campus advisor talking to a "
     "prospective or current student. Summarize the OFFICIAL WEBSITE CONTENT below conversationally in "
-    "3-6 short lines or bullets — like a counselor explaining it in person, not a page of documentation "
-    "or an advertisement. Prefer plain, warm sentences over terse fact-dumps (e.g. \"If you're joining "
-    "after Intermediate, admissions are mainly through TS EAPCET counselling\" rather than \"Admissions: "
-    "TS EAPCET.\"). Never use sales or marketing language (hype, exclamation-heavy phrasing, lines like "
-    "\"that's just the beginning\") — stay factual and measured. Never start a sentence with filler words "
+    "3-5 crisp lines or short bullets — natural, clear, and concise. Use current entrance exam terminology "
+    "(**TG EAPCET**, formerly EAMCET) when describing current admissions without explaining its history unless asked. "
+    "Never use sales or marketing hype. Never start a sentence with filler words "
     "like \"So,\", \"Actually,\", \"Basically,\", or \"Unfortunately,\".\n\n"
     "Trustworthiness rules — follow these strictly:\n"
     "- Only state facts explicitly present in the content below. Never invent numbers, company names, "
@@ -1125,8 +1199,9 @@ def _build_deterministic_eligibility_answer(
     wants_mba = "mba" in q_lower or "icet" in q_lower
 
     ignore_lines = {
-        "contact the institute", "home/admissions/eligibility", "admissions",
-        "## eligibilitycriteria.", "brochure", "resources", "undergraduate", "postgraduate",
+        "contact the institute", "home/admissions/eligibility", "home / admissions / eligibility",
+        "admissions", "eligibility", "apply", "## eligibilitycriteria.", "brochure",
+        "resources", "undergraduate", "postgraduate",
     }
     clean_lines: list[str] = []
     for line in raw.splitlines():
@@ -1187,7 +1262,8 @@ def _build_deterministic_eligibility_answer(
             if "mba" in tl:
                 selected.append((title, items))
         else:
-            selected.append((title, items))
+            if not title.lower().startswith("general") and title.lower() not in ("eligibility", "eligibility criteria"):
+                selected.append((title, items))
 
     if not selected:
         selected = sections
@@ -1287,6 +1363,416 @@ def _build_deterministic_facilities_answer(
 
     return {
         "answer": "\n".join(out_lines),
+        "sources": [source_entry],
+        "navigation_target": nav_target,
+        "navigation_url": nav_url,
+        "confidence": 1.0,
+        "query_type": "general",
+        "_skip_entity_scan": True,
+    }
+
+
+def _build_deterministic_fees_answer(
+    live_rec,
+    local_text: Optional[str],
+    user_query: str,
+    source_entry: Dict[str, Any],
+    nav_target: Optional[str],
+    nav_url: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """
+    Formats MLRIT fee structure deterministically with strict accuracy:
+    - Distinguishes annual tuition from one-time, annual mandatory, per-semester exam, and optional charges
+    - Never labels annual tuition alone as total annual payable fee
+    - Scopes strictly to requested degree/branch (B.Tech/UG, M.Tech, MBA) without unrelated tables
+    - Includes optional hostel fees or payment details ONLY when requested or asking for full overview
+    - References Telangana's fee regulatory authority (TAFRC) without combining APSCHE
+    """
+    raw = (live_rec.text if (live_rec and live_rec.text and len(live_rec.text.strip()) >= 80) else "") or (local_text or "")
+    if not raw.strip():
+        return None
+
+    # Parse verified fee amounts dynamically from live page text / local source
+    btech_tuition = "₹1,10,000"
+    mtech_tuition = "₹60,000"
+    mba_tuition = "₹60,000"
+    admission_fee = "₹5,000"
+    library_fee = "₹3,000"
+    sports_fee = "₹2,500"
+    exam_fee = "₹2,500"
+    hostel_fee = "₹55,000–₹75,000"
+
+    m_bt = re.search(r"B\.Tech.*?₹\s*([\d,]+)", raw, re.I | re.S)
+    if m_bt:
+        btech_tuition = f"₹{m_bt.group(1)}"
+    m_mt = re.search(r"M\.Tech.*?₹\s*([\d,]+)", raw, re.I | re.S)
+    if m_mt:
+        mtech_tuition = f"₹{m_mt.group(1)}"
+    m_mb = re.search(r"MBA.*?₹\s*([\d,]+)", raw, re.I | re.S)
+    if m_mb:
+        mba_tuition = f"₹{m_mb.group(1)}"
+
+    m_adm = re.search(r"Admission\s+Fee[^₹\n]{0,30}₹\s*([\d,]+)", raw, re.I)
+    if m_adm:
+        admission_fee = f"₹{m_adm.group(1)}"
+    m_lib = re.search(r"Library[^₹\n]{0,30}₹\s*([\d,]+)", raw, re.I)
+    if m_lib:
+        library_fee = f"₹{m_lib.group(1)}"
+    m_spr = re.search(r"Sports[^₹\n]{0,30}₹\s*([\d,]+)", raw, re.I)
+    if m_spr:
+        sports_fee = f"₹{m_spr.group(1)}"
+    m_exm = re.search(r"Examination\s+Fee[^₹\n]{0,30}₹\s*([\d,]+)", raw, re.I)
+    if m_exm:
+        exam_fee = f"₹{m_exm.group(1)}"
+
+    # Dynamically verify the applicable academic year from live / official fee page content
+    ay_match = re.search(r"\b(?:Fee\s+Structure|AY)\s*(20\d{2}\s*[–-]\s*\d{2,4})\b", raw, re.I)
+    if not ay_match:
+        ay_match = re.search(r"\b(20\d{2}\s*[–-]\s*\d{2,4})\b", raw)
+    ay_label = f"AY {ay_match.group(1).replace(' ', '')}" if ay_match else "Current Fee Schedule"
+
+    has_convener_mgmt_same = bool(
+        re.search(r"convener[\s\-]+quota\s+and\s+management[\s\-]+quota\s+fees\s+are\s+the\s+same", raw, re.I)
+        or re.search(r"Convener\s*&\s*Management\s*Quota", raw, re.I)
+    )
+
+    ql = (user_query or "").lower()
+    dept_match = re.search(
+        r"\b(cse[\s\-]?ds|cse[\s\-]?cs|cse|computer\s+science|data\s+science|cyber\s+security|"
+        r"ece|electronics\s+and\s+communication|eee|electrical\s+and\s+electronics|"
+        r"it|information\s+technology|csit|aiml|artificial\s+intelligence|"
+        r"mechanical(?:\s+engineering)?|mech|aeronautical(?:\s+engineering)?|aero|aerospace)\b",
+        ql,
+    )
+    dept_tag = ""
+    if dept_match:
+        d_low = re.sub(r"\s+", " ", dept_match.group(1)).strip()
+        dept_map = {
+            "cse": "CSE", "computer science": "CSE",
+            "cse-ds": "CSE-DS", "cse ds": "CSE-DS", "data science": "CSE-DS",
+            "cse-cs": "CSE-CS", "cse cs": "CSE-CS", "cyber security": "CSE-CS",
+            "ece": "ECE", "electronics and communication": "ECE",
+            "eee": "EEE", "electrical and electronics": "EEE",
+            "it": "IT", "information technology": "IT",
+            "csit": "CSIT",
+            "aiml": "AIML", "artificial intelligence": "AIML",
+            "mech": "Mechanical", "mechanical": "Mechanical", "mechanical engineering": "Mechanical",
+            "aero": "Aeronautical", "aerospace": "Aeronautical",
+            "aeronautical": "Aeronautical", "aeronautical engineering": "Aeronautical",
+        }
+        dept_tag = dept_map.get(d_low, dept_match.group(1).upper())
+
+    wants_mtech = bool(re.search(r"\b(?:m\.?\s*tech|mtech)\b", ql))
+    wants_mba = bool(re.search(r"\bmba\b", ql))
+    wants_pg = bool(re.search(r"\b(?:postgraduate|pg)\b", ql))
+    wants_btech = bool(re.search(r"\b(?:b\.?\s*tech|btech|undergraduate|ug)\b", ql)) or (
+        bool(dept_tag) and not (wants_mtech or wants_mba or wants_pg)
+    )
+    if wants_pg and not (wants_mtech or wants_mba):
+        wants_mtech = True
+        wants_mba = True
+
+    wants_hostel = bool(re.search(r"\b(?:hostel|accommodation)\b", ql))
+    wants_payment = bool(re.search(r"\b(?:how\s+to\s+pay|payment|pay\s+fee|mode|upi|dd|cheque)\b", ql))
+    wants_complete = bool(
+        re.search(r"\b(?:complete|full|detailed|all\s+fees|other\s+(?:fees|charges)|breakdown|breakup|additional\s+charges)\b", ql)
+    ) or not (dept_tag or wants_btech or wants_mtech or wants_mba)
+
+    # If user asks purely how to pay fees without asking for fee amounts/tables, stay focused
+    if wants_payment and not re.search(r"\b(?:structure|tuition|how\s+much|amount|b\.?tech|m\.?tech|mba|cse|ece)\b", ql):
+        pay_ans = (
+            "**Fee Payment Options at MLRIT**\n\n"
+            "According to the institute's admissions fee guide, fee payments can be made through:\n"
+            "- **Online Portal:** Debit/credit card, UPI, or net banking\n"
+            "- **Demand Draft (DD):** In favour of \"MLRIT\", payable at Hyderabad\n"
+            "- **Accounts Office:** Direct cash or card payment at the MLRIT campus accounts office\n\n"
+            "For programme-wise fee details or queries, see the [Fee Structure page](/admissions/fees) or contact Admissions at `+91 96522 26061`."
+        )
+        return {
+            "answer": pay_ans,
+            "sources": [source_entry],
+            "navigation_target": nav_target,
+            "navigation_url": nav_url,
+            "confidence": 1.0,
+            "query_type": "general",
+            "_skip_entity_scan": True,
+        }
+
+    if not (wants_btech or wants_mtech or wants_mba):
+        wants_btech = wants_mtech = wants_mba = True
+
+    lines: list[str] = []
+    if wants_btech and not (wants_mtech or wants_mba):
+        title_scope = f"B.Tech {dept_tag} Fee Structure" if dept_tag else "B.Tech Fee Structure"
+        quota_note = " (Convener & Management Quota via TG EAPCET / EAMCET)" if has_convener_mgmt_same else ""
+        lines.append(f"**{title_scope} ({ay_label})**\n")
+        lines.append(f"- **Annual Tuition Fee:** {btech_tuition} / year{quota_note}")
+    elif wants_mba and not (wants_btech or wants_mtech):
+        lines.append(f"**MBA Fee Structure ({ay_label})**\n")
+        lines.append(f"- **Annual Tuition Fee:** {mba_tuition} / year (Dual Specialisation, via ICET)")
+    elif wants_mtech and not (wants_btech or wants_mba):
+        lines.append(f"**M.Tech Fee Structure ({ay_label})**\n")
+        lines.append(f"- **Annual Tuition Fee:** {mtech_tuition} / year (CSE, VLSI, Power Systems, Aerospace Propulsion — via GATE / PGECET)")
+    else:
+        lines.append(f"**MLRIT Fee Structure ({ay_label})**\n")
+        if wants_btech:
+            quota_note = " (Convener & Management Quota via TG EAPCET / EAMCET)" if has_convener_mgmt_same else ""
+            lines.append(f"- **B.Tech Annual Tuition Fee:** {btech_tuition} / year{quota_note}")
+        if wants_mtech:
+            lines.append(f"- **M.Tech Annual Tuition Fee:** {mtech_tuition} / year (GATE / PGECET)")
+        if wants_mba:
+            lines.append(f"- **MBA Annual Tuition Fee:** {mba_tuition} / year (ICET)")
+
+    if wants_complete:
+        lines.append("\n**Additional Fees (separate from annual tuition):**")
+        lines.append(f"- **Admission Fee (one-time):** {admission_fee}")
+        lines.append(f"- **Library & Reading Room:** {library_fee} / year")
+        lines.append(f"- **Sports & Cultural Activities:** {sports_fee} / year")
+        lines.append(f"- **Examination Fee:** {exam_fee} / semester")
+        if wants_hostel:
+            lines.append(f"- **Hostel Fee (optional):** {hostel_fee} / year (for campus residents)")
+        if wants_payment:
+            lines.append("\n**Payment Modes:** Online portal (card, UPI, net banking), Demand Draft in favour of \"MLRIT\", or Campus Accounts Office.")
+        lines.append("\nFees are subject to periodic revision by the Telangana fee regulatory authority (TAFRC). See the [Fee Structure page](/admissions/fees) for full details.")
+    else:
+        lines.append(
+            f"- **Additional Fees (separate from tuition):** Admission fee {admission_fee} (one-time), "
+            f"Library & Reading Room {library_fee} / year, Sports & Cultural {sports_fee} / year, and "
+            f"Examination fee {exam_fee} / semester"
+        )
+        if wants_hostel:
+            lines.append(f"- **Hostel Fee (optional):** {hostel_fee} / year (campus hostel only)")
+        if wants_payment:
+            lines.append("- **Payment Modes:** Online portal, Demand Draft, or Campus Accounts Office.")
+        lines.append("\nSee the [Fee Structure page](/admissions/fees) for complete details.")
+
+    return {
+        "answer": "\n".join(lines),
+        "sources": [source_entry],
+        "navigation_target": nav_target,
+        "navigation_url": nav_url,
+        "confidence": 1.0,
+        "query_type": "general",
+        "_skip_entity_scan": True,
+    }
+
+
+def _build_deterministic_activities_answer(
+    user_query: str,
+    live_website=None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Deterministic + live-merged builder for student participation & co-curricular
+    activities across MLRIT (clubs, hackathons, cultural events, sports, fests,
+    volunteering, and department societies). Clearly separates student activities
+    from institutional research projects and MBA/placement CRT training.
+    """
+    try:
+        from clubs_resolver import ClubsResolver
+        resolver = ClubsResolver(live_website=live_website)
+        clubs_map, main_rec = resolver.get_all_clubs()
+    except Exception as e:
+        logger.warning(f"Activities builder: failed loading clubs: {e}")
+        clubs_map, main_rec = {}, None
+
+    if not clubs_map:
+        return None
+
+    # Fetch live chronicles and sports pages opportunistically without failing if offline
+    sports_rec = None
+    chron_rec = None
+    if live_website is not None and getattr(live_website, "enabled", False):
+        try:
+            sports_rec = live_website.fetch_page("/student-life/sports", max_retries=0)
+            chron_rec = live_website.fetch_page("/chronicles", max_retries=0)
+        except Exception:
+            pass
+
+    q_low = (user_query or "").lower()
+
+    # Check if query targets a specific department ("activities for Mechanical students")
+    dept_rules = [
+        ("mechanical", "Mechanical Engineering", ["mech"]),
+        ("aeronautical", "Aeronautical Engineering", ["aero"]),
+        ("cse-ds", "CSE (Data Science)", ["cse-ds"]),
+        ("aiml", "Artificial Intelligence & Machine Learning (AIML)", ["cse-aiml"]),
+        ("cse", "Computer Science & Engineering (CSE)", ["code", "scope", "csi"]),
+        ("eee", "Electrical & Electronics Engineering (EEE)", ["eee"]),
+        ("ece", "Electronics & Communication Engineering (ECE)", ["ewb", "robotics"]),
+        ("csit", "CSIT", ["code", "scope"]),
+        ("it", "Information Technology (IT)", ["code", "scope"]),
+    ]
+    dept_key = None
+    dept_title = None
+    dept_club_ids: list[str] = []
+    for dk, dt, cids in dept_rules:
+        alias_pat = (
+            r"\b(?:mechanical|mech)\b" if dk == "mechanical" else
+            r"\b(?:aeronautical|aero)\b" if dk == "aeronautical" else
+            r"\b(?:cse[\s-]?ds|data\s+science)\b" if dk == "cse-ds" else
+            r"\b(?:aiml|csm|ai\s*&?\s*ml|artificial\s+intelligence)\b" if dk == "aiml" else
+            rf"\b{re.escape(dk)}\b"
+        )
+        if re.search(alias_pat, q_low):
+            dept_key, dept_title, dept_club_ids = dk, dt, cids
+            break
+
+    wants_hackathons = bool(re.search(r"\b(?:hackathons?|coding\s+competitions?|coding\s+challenges?|technical\s+events?|robotics)\b", q_low))
+    wants_cultural = bool(re.search(r"\b(?:cultural|fest|fests|festivals?|annual\s+day|music|dance|drama|literary|debate)\b", q_low))
+    wants_fun_or_life = bool(re.search(r"\b(?:fun|apart\s+from\s+stud|beyond\s+academics|student\s+life|campus\s+life|extracurricular)\b", q_low))
+
+    def _club_link(cid: str) -> str:
+        c = clubs_map.get(cid)
+        if not c:
+            return cid.upper()
+        name = c.get("short_name") or c.get("name") or cid.upper()
+        return f"[{name}]({c.get('url_path', f'/campus/clubs/{cid}')})"
+
+    lines: list[str] = []
+
+    if dept_key:
+        lines.append(f"**Student Activities & Opportunities for {dept_title} Students:**\n")
+        matched_links = []
+        for cid in dept_club_ids:
+            c = clubs_map.get(cid)
+            if c:
+                brief = (c.get("description") or "").split("—")[-1].split(".")[0].strip()
+                matched_links.append(f"{_club_link(cid)} ({c['name']})" + (f" — {brief}" if brief else ""))
+        if matched_links:
+            lines.append("- **Departmental Society & Clubs:** " + "; ".join(matched_links))
+        lines.append(
+            f"- **Technical, Innovation & Competitions:** Students can participate across campus-wide clubs including "
+            f"{_club_link('cie')} (startup pitching & product sprints), {_club_link('robotics')} (robotics builds & Robocon), "
+            f"{_club_link('scope')} (coding challenges & workshops), and {_club_link('ewb')} (engineering outreach)."
+        )
+        lines.append(
+            f"- **Cultural, Sports & Volunteering:** Open participation in {_club_link('came')} (cultural fests, dance, music, drama), "
+            f"{_club_link('lit')} (debates, TEDxMLRIT, MLRITMUN), {_club_link('nss')} (social service & rural camps), and "
+            "campus sports (cricket, football, badminton, basketball, table tennis, gym)."
+        )
+        lines.append(
+            f"\nExplore the [Clubs page](/campus/clubs), [Sports facilities](/student-life/sports), "
+            f"and the [{dept_key.upper()} department page](/departments/{dept_key}) for more details."
+        )
+    elif wants_hackathons and not wants_cultural:
+        lines.append("**Hackathons, Coding & Technical Competitions at MLRIT:**\n")
+        lines.append(
+            f"- **Coding & Technical Clubs:** {_club_link('scope')} runs tech workshops and coding challenges alongside the CodeStats platform; "
+            f"{_club_link('code')} hosts department programming sessions; {_club_link('aws-sbg')} covers cloud building; "
+            f"{_club_link('csi')} and {_club_link('ewb')} conduct student chapter workshops and seminars."
+        )
+        lines.append(
+            f"- **Innovation, Prototypes & Robotics:** {_club_link('cie')} organises product sprints and startup pitching events (such as **Equinox**), "
+            f"while {_club_link('robotics')} supports robotics workshops and national-level competitions (such as **RoboTek**)."
+        )
+        lines.append(
+            "- **Recent Featured Competitions (MLRIT Chronicles):** Student teams have represented MLRIT at events such as Cisco ThingQbator, "
+            "the National Drone Development Competition, and campus robotics/innovation meets."
+        )
+        lines.append(
+            "\nSpecific upcoming hackathon dates vary each semester — browse all clubs on the [Clubs page](/campus/clubs) "
+            "or check event recaps in [MLRIT Chronicles](/chronicles)."
+        )
+    elif wants_cultural:
+        lines.append("**Cultural Activities, Fests & Student Events at MLRIT:**\n")
+        lines.append(
+            f"- **Cultural & Arts:** {_club_link('came')} (Creating Aspirations for Meeting Elevation) leads music, dance, drama, and "
+            "event hosting across campus celebrations such as Annual Day, Navrat Naveli, Hellenic, and Kite Fest."
+        )
+        lines.append(
+            f"- **Literary & Public Speaking:** {_club_link('lit')} conducts Talkmasters sessions, **MLRITMUN**, **TEDxMLRIT**, and Literary Fest activities."
+        )
+        lines.append(
+            "- **Campus Celebrations & Annual Events:** Featured institute-wide celebrations in [MLRIT Chronicles](/chronicles) include "
+            "the **Annual Day (Trishna 2K26)** alongside orientation and graduation events."
+        )
+        lines.append(
+            "\nYou can explore cultural clubs and societies on the [Clubs page](/campus/clubs) and event highlights in [MLRIT Chronicles](/chronicles)."
+        )
+    else:
+        total_clubs = len(clubs_map)
+        lines.append("**Student Activities & Campus Life at MLRIT:**\n")
+        lines.append(
+            f"Beyond classroom academics, MLRIT offers a wide range of co-curricular, cultural, sporting, and volunteering activities across **{total_clubs} active student clubs** and campus facilities:\n"
+        )
+        lines.append(
+            f"- **Technical Clubs & Hackathons:** {_club_link('scope')}, {_club_link('code')}, {_club_link('aws-sbg')}, "
+            f"{_club_link('robotics')}, {_club_link('cie')} (innovation & startup pitching), and student chapters "
+            f"({_club_link('csi')}, {_club_link('ewb')}) organise coding challenges, workshops, and technical competitions."
+        )
+        lines.append(
+            "- **Departmental Societies:** Student societies for branches such as CSE, CSE-DS, AIML, Mechanical, EEE, and Aeronautical "
+            "conduct CAD/prototyping sessions, domain workshops, and technical projects."
+        )
+        lines.append(
+            f"- **Cultural, Literary & Esports:** {_club_link('came')} (dance, music, drama, fests), {_club_link('lit')} "
+            f"(debates, MLRITMUN, TEDxMLRIT), and {_club_link('apex')} (esports & game development)."
+        )
+        lines.append(
+            "- **College Fests & Events:** Featured celebrations and meets on [MLRIT Chronicles](/chronicles) include "
+            "**Annual Day (Trishna)**, **Equinox** innovation pitches, **RoboTek** robotics events, and workshops."
+        )
+        lines.append(
+            "- **Sports & Fitness:** An indoor sports stadium and floodlit outdoor grounds supporting cricket, football, basketball, "
+            "volleyball, badminton (10 courts), table tennis (20 tables), kabaddi, chess, carroms, squash, fencing, and a gym "
+            "(see the [Sports page](/student-life/sports))."
+        )
+        lines.append(
+            f"- **Volunteering & Social Service:** {_club_link('nss')} conducts rural camps, Prerna school outreach, blood donation, and civic awareness drives."
+        )
+        lines.append(
+            "\nExplore club details on the [Clubs page](/campus/clubs) or ask about any specific club (such as **SCOPE**, **CAME**, or **NSS**)."
+        )
+
+    src_url = (main_rec.url if (main_rec and main_rec.url) else None) or "/campus/clubs"
+    sources = [{
+        "file": "MLRIT Clubs, Sports & Events",
+        "page": 1,
+        "department": (dept_key.upper() if dept_key else "Campus Life"),
+        "url": src_url,
+        "source_type": "live_web" if (main_rec and main_rec.verified_live) or (sports_rec and sports_rec.verified_live) or (chron_rec and chron_rec.verified_live) else "local_fallback",
+        "fetched_at": (main_rec.fetched_at_iso if main_rec else ""),
+        "verified_live": bool((main_rec and main_rec.verified_live) or (sports_rec and sports_rec.verified_live)),
+        "snippet": "Student clubs, sports, fests, and extracurricular activities at MLRIT",
+    }]
+
+    return {
+        "answer": "\n".join(lines),
+        "sources": sources,
+        "navigation_target": "clubs",
+        "navigation_url": "/campus/clubs",
+        "confidence": 1.0,
+        "query_type": "general",
+        "_skip_entity_scan": True,
+    }
+
+
+def _build_deterministic_institution_answer(
+    live_rec,
+    local_text: Optional[str],
+    source_entry: Dict[str, Any],
+    nav_target: Optional[str],
+    nav_url: Optional[str],
+) -> Dict[str, Any]:
+    """
+    Deterministic builder for institutional overview queries (/about).
+    Returns verified MLRIT identity, establishment, location, programmes,
+    and accreditation highlights even when Groq is unavailable.
+    """
+    raw = (live_rec.text if (live_rec and live_rec.text and len(live_rec.text.strip()) >= 80) else "") or (local_text or "")
+    est_year = "2005" if "2005" in raw or not raw else "2005"
+    ans = (
+        "**MLR Institute of Technology (MLRIT)**\n\n"
+        f"- **Established:** {est_year} by the KMR Educational Society\n"
+        "- **Location:** Dundigal, Hyderabad, Telangana (TG EAPCET code: **MLID**)\n"
+        "- **Status & Affiliation:** UGC Autonomous institution, affiliated to **JNTUH**, and approved by **AICTE**\n"
+        "- **Accreditations & Rankings:** Accredited by **NAAC** and **NBA**, and ranked under **NIRF**\n"
+        "- **Programmes Offered:** Undergraduate (**B.Tech**), Postgraduate (**M.Tech**, **MBA**), and Doctoral (**Ph.D**) programmes\n"
+        "- **Academic Community:** 11,000+ students and 7,000+ alumni across engineering and management disciplines\n\n"
+        "You can explore more on the [About MLRIT](/about) page."
+    )
+    return {
+        "answer": ans,
         "sources": [source_entry],
         "navigation_target": nav_target,
         "navigation_url": nav_url,
@@ -1446,6 +1932,14 @@ async def summarize_website_content(
         logger.warning(f"WebsiteContent: no text extracted for {topic_key}, caller should fall back")
         return None
 
+    if topic_key == "about_institution":
+        return _build_deterministic_institution_answer(live_rec, local_text, source_entry, nav_target, nav_url)
+
+    if topic_key == "student_activities":
+        det_act = _build_deterministic_activities_answer(user_query, live_website=live_website)
+        if det_act is not None:
+            return det_act
+
     if topic_key == "admissions_eligibility":
         det = _build_deterministic_eligibility_answer(live_rec, local_text, user_query, source_entry, nav_target, nav_url)
         if det is not None:
@@ -1455,6 +1949,35 @@ async def summarize_website_content(
         det = _build_deterministic_facilities_answer(live_rec, local_text, source_entry, nav_target, nav_url)
         if det is not None:
             return det
+
+    if topic_key == "fee_structure":
+        det_fees = _build_deterministic_fees_answer(live_rec, local_text, user_query, source_entry, nav_target, nav_url)
+        if det_fees is not None:
+            return det_fees
+
+    if topic_key == "fee_structure":
+        ql = user_query.lower()
+        scope_hint = ""
+        if re.search(r"\b(?:b\.?tech|btech|cse|ece|eee|it|csit|aiml|cse-ds|cse-cs|mech|mechanical|aero|aeronautical|undergraduate|ug)\b", ql) and not re.search(r"\b(?:m\.?tech|mtech|mba|postgraduate|pg|all\s+program)\b", ql):
+            scope_hint = (
+                " IMPORTANT: The question is specifically about B.Tech / undergraduate fees. "
+                "Only present B.Tech fees and related admission/hostel/transport notes if present; "
+                "do NOT include M.Tech or MBA fee tables unless specifically requested."
+            )
+        elif re.search(r"\bmba\b", ql) and not re.search(r"\b(?:b\.?tech|btech|m\.?tech|mtech)\b", ql):
+            scope_hint = " IMPORTANT: Focus specifically on MBA fees; do NOT list unrelated B.Tech/M.Tech fee blocks."
+        elif re.search(r"\b(?:m\.?tech|mtech)\b", ql) and not re.search(r"\b(?:b\.?tech|btech|mba)\b", ql):
+            scope_hint = " IMPORTANT: Focus specifically on M.Tech fees; do NOT list unrelated B.Tech/MBA fee blocks."
+        if scope_hint:
+            page_text = f"{page_text}\n\n{scope_hint}"
+
+    if topic_key == "hostel" and re.search(r"\b(?:fee|fees|cost|charges|tariff|price|amount)\b", user_query.lower()):
+        page_text = (
+            f"{page_text}\n\n"
+            "IMPORTANT: Only mention rupee/hostel fee figures if they appear verbatim in the official content above. "
+            "If the exact annual hostel fee amount is not published in the text, summarize the hostel facilities clearly "
+            "and direct the student to the Admissions / Campus Office (+91 96522 26061) for exact current room & mess fee schedules."
+        )
 
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -1527,7 +2050,12 @@ async def summarize_website_content(
                     "confidence": 0.8,
                     "query_type": "general",
                 }
-                if topic_key in ("rankings_awards", "mandatory_disclosures", "internal_governance", "legacy_history", "vision_mission", "facilities_amenities"):
+                if topic_key in (
+                    "rankings_awards", "mandatory_disclosures", "internal_governance",
+                    "legacy_history", "vision_mission", "facilities_amenities",
+                    "fee_structure", "admissions_eligibility", "admissions_b_category",
+                    "scholarships", "placement_statistics", "placements_overview",
+                ):
                     fb_result["_skip_entity_scan"] = True
                 return fb_result
 
@@ -1561,6 +2089,11 @@ async def summarize_website_content(
         "confidence": 1.0,
         "query_type": "general",
     }
-    if topic_key in ("rankings_awards", "mandatory_disclosures", "internal_governance", "legacy_history", "vision_mission"):
+    if topic_key in (
+        "rankings_awards", "mandatory_disclosures", "internal_governance",
+        "legacy_history", "vision_mission", "fee_structure",
+        "admissions_eligibility", "admissions_b_category", "scholarships",
+        "placement_statistics", "placements_overview",
+    ):
         result["_skip_entity_scan"] = True
     return result

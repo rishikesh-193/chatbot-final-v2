@@ -24,6 +24,9 @@ import json
 import logging
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -49,6 +52,7 @@ from config import (
     LIVE_WEB_INDEX_DIR,
     LIVE_WEB_MAX_DISCOVER_PAGES,
     LIVE_WEB_MAX_PAGE_BYTES,
+    LIVE_WEB_MAX_PDF_BYTES,
     LIVE_WEB_MAX_RETRIES,
     LIVE_WEB_MAX_TEXT_CHARS,
     LIVE_WEB_RATE_LIMIT_RPS,
@@ -69,29 +73,50 @@ _SKIP_EXTENSIONS = {
 
 _TRACKING_PARAMS = {"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid"}
 
-# Seed public sections for bounded discovery when sitemap.xml is absent/404
+# Seed public sections & official committee/disclosure PDFs for complete discovery
 _SEED_PATHS = [
     "/",
     "/about",
     "/about/legacy",
     "/about/vision-mission/vision-mission",
+    "/about/vision-mission/introduction",
     "/about/rankings-awards",
     "/about/internal-governance",
+    "/about/administration",
+    "/about/organogram",
+    "/about/messages/chairman",
+    "/about/messages/secretary",
     "/about/messages/dean",
     "/about/messages/principal",
     "/accreditation/nba",
     "/admissions",
     "/admissions/by-degree",
+    "/admissions/eligibility",
+    "/admissions/b-category",
     "/admissions/fees",
     "/admissions/fee-structure",
     "/admissions/scholarships",
     "/admissions/counselling",
+    "/admissions/how-to-apply",
     "/admissions/why-mlrit",
     "/admissions/policies",
     "/admissions/support",
     "/academics",
     "/departments/ug",
     "/departments/pg",
+    "/departments/cse",
+    "/departments/aiml",
+    "/departments/cse-ds",
+    "/departments/csit",
+    "/departments/cse-cs",
+    "/departments/it",
+    "/departments/ece",
+    "/departments/eee",
+    "/departments/mechanical",
+    "/departments/aeronautical",
+    "/departments/hs",
+    "/departments/mba",
+    "/departments/freshman",
     "/placements",
     "/placements/overview",
     "/placements/statistics",
@@ -103,15 +128,25 @@ _SEED_PATHS = [
     "/examinations",
     "/examinations/coe",
     "/examinations/regulations",
+    "/examinations/syllabus",
+    "/examinations/timetable/external",
+    "/examinations/timetable/mid",
     "/examinations/circulars",
     "/examinations/notifications",
-    "/examinations/timetable/external",
-    "/examinations/syllabus",
     "/examinations/fee-results",
+    "/examinations/annual-reports",
+    "/examinations/academic-calendars",
+    "/examinations/citizen-charter",
+    "/examinations/previous-papers",
     "/research",
+    "/research/policies",
+    "/research/committees",
     "/research/centers",
+    "/research/funding",
     "/research/publications",
     "/research/patents",
+    "/research/entrepreneurship",
+    "/research/facilities",
     "/iqac",
     "/iqac/naac",
     "/iqac/nba",
@@ -124,13 +159,27 @@ _SEED_PATHS = [
     "/student-life/facilities",
     "/student-life/sports",
     "/campus/hostels",
+    "/campus/cafeteria",
     "/campus/transport",
     "/campus/clubs",
+    "/campus/events",
     "/chronicles",
     "/financial-statements",
     "/nss-event-reports",
     "/mandatory-disclosures",
+    "/old/mandatory-disclosures",
+    "/old/aicte-approvals",
+    "/old/nirf-ranked-institution",
+    "/old/financial-statements",
+    "/old/nss-event-reports",
     "/contact",
+    "https://files.mlrit.ac.in/uploads/Committees/Anti-Ragging_Disciplinary_Committee.pdf",
+    "https://files.mlrit.ac.in/uploads/Committees/SC-ST_Committee.pdf",
+    "https://files.mlrit.ac.in/ICC_Committee.pdf",
+    "https://files.mlrit.ac.in/uploads/Committees/Women's_Empowerment_Cell.pdf",
+    "https://files.mlrit.ac.in/uploads/Committees/Student_Counsellor.pdf",
+    "https://files.mlrit.ac.in/uploads/Committees/Institution_Industry_Cell.pdf",
+    "https://files.mlrit.ac.in/uploads/Committees/RTI_Committee.pdf",
 ]
 
 # Prompt-injection / instruction-like patterns stripped from untrusted HTML
@@ -177,6 +226,8 @@ def normalize_url(raw_url: str, base_url: str = LIVE_WEB_BASE_URL) -> Optional[s
 
     host = (parsed.hostname or "").lower()
     if host not in LIVE_WEB_TRUSTED_HOSTS:
+        return None
+    if host == "files.mlrit.ac.in" and not (parsed.path or "").lower().endswith(".pdf"):
         return None
 
     # Canonicalize host to LIVE_WEB_BASE_URL's host/scheme when equivalent
@@ -258,6 +309,63 @@ def _flatten_jsonld(node: Any, out: List[str], depth: int = 0) -> None:
             _flatten_jsonld(item, out, depth + 1)
 
 
+def _ocr_scanned_pdf(raw_bytes: bytes, max_pages: int = 6) -> str:
+    """Bounded OCR fallback for image-only official PDFs (e.g. scanned committee circulars)."""
+    pdftoppm = shutil.which("pdftoppm")
+    tesseract = shutil.which("tesseract")
+    if not pdftoppm or not tesseract:
+        return ""
+    pages_out: List[str] = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="mlrit_pdf_ocr_") as tmpdir:
+            pdf_path = Path(tmpdir) / "doc.pdf"
+            pdf_path.write_bytes(raw_bytes)
+            img_prefix = Path(tmpdir) / "page"
+            subprocess.run(
+                [pdftoppm, "-png", "-r", "150", "-f", "1", "-l", str(max_pages), str(pdf_path), str(img_prefix)],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            img_files = sorted(Path(tmpdir).glob("page-*.png"))
+            for idx, img_file in enumerate(img_files, start=1):
+                res = subprocess.run(
+                    [tesseract, str(img_file), "stdout", "--psm", "6"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=20,
+                    check=False,
+                )
+                txt = (res.stdout or "").strip()
+                # Some legacy circular PDFs have upside-down/flipped embedded bitmaps on page 1
+                if len(txt) < 35:
+                    try:
+                        from PIL import Image, ImageOps
+                        flipped = Path(tmpdir) / f"flipped_{idx}.png"
+                        with Image.open(img_file) as im:
+                            ImageOps.flip(im).save(flipped)
+                        res_flip = subprocess.run(
+                            [tesseract, str(flipped), "stdout", "--psm", "6"],
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=20,
+                            check=False,
+                        )
+                        if len((res_flip.stdout or "").strip()) > len(txt):
+                            txt = (res_flip.stdout or "").strip()
+                    except Exception:
+                        pass
+                if txt:
+                    pages_out.append(f"[PDF Page {idx}]\n{txt}")
+    except Exception as exc:
+        logger.debug(f"LiveWebsite OCR fallback failed: {exc}")
+    return "\n\n".join(pages_out)
+
+
 def _extract_pdf_bytes_text(raw_bytes: bytes, title_hint: str = "", url: str = "") -> Tuple[str, str]:
     """Extracts sanitized text from a public PDF document linked on mlrit.ac.in."""
     try:
@@ -275,16 +383,20 @@ def _extract_pdf_bytes_text(raw_bytes: bytes, title_hint: str = "", url: str = "
         if title_hint and title_hint.lower() not in title.lower():
             parts.append(title_hint)
         total_chars = 0
-        for page in reader.pages[:25]:
+        for idx, page in enumerate(reader.pages[:25], start=1):
             try:
                 txt = (page.extract_text() or "").strip()
             except Exception:
                 txt = ""
             if txt:
-                parts.append(txt)
+                parts.append(f"[PDF Page {idx}]\n{txt}")
                 total_chars += len(txt)
                 if total_chars >= LIVE_WEB_MAX_TEXT_CHARS:
                     break
+        if total_chars < 40:
+            ocr_txt = _ocr_scanned_pdf(raw_bytes)
+            if ocr_txt:
+                parts.append(ocr_txt)
         clean = sanitize_untrusted_text("\n".join(parts))[:LIVE_WEB_MAX_TEXT_CHARS]
         return sanitize_untrusted_text(title).strip(), clean
     except Exception as e:
@@ -312,6 +424,12 @@ class _HtmlContentExtractor(HTMLParser):
         self.links: List[Tuple[str, str]] = []  # (normalized_url, anchor_text)
         self.link_labels: Dict[str, str] = {}
         self.pagination_links: List[str] = []
+        self.external_resources: Dict[str, Any] = {
+            "social": {},
+            "portals": {},
+            "emails": [],
+            "phones": [],
+        }
 
         self._skip_depth = 0
         self._skip_stack: List[str] = []
@@ -352,9 +470,43 @@ class _HtmlContentExtractor(HTMLParser):
             self._jsonld_buf = []
             return
 
-        # Capture navigation / internal links (including linked official PDFs) even inside header/nav
+        # Capture navigation / internal links (including linked official PDFs) AND official external/social/portal resources
         if tag == "a":
-            href = attr_map.get("href", "")
+            href = (attr_map.get("href", "") or "").strip()
+            href_low = href.lower()
+            if href_low.startswith("mailto:"):
+                em = href[7:].split("?")[0].strip()
+                if em and "@" in em and em not in self.external_resources["emails"]:
+                    self.external_resources["emails"].append(em)
+            elif href_low.startswith("tel:"):
+                ph = href[4:].strip()
+                if ph and ph not in self.external_resources["phones"]:
+                    self.external_resources["phones"].append(ph)
+            elif href_low.startswith(("http://", "https://")):
+                if "instagram.com" in href_low:
+                    self.external_resources["social"]["instagram"] = href
+                elif "linkedin.com" in href_low:
+                    self.external_resources["social"]["linkedin"] = href
+                elif "facebook.com" in href_low:
+                    self.external_resources["social"]["facebook"] = href
+                elif "x.com/" in href_low or "twitter.com/" in href_low:
+                    self.external_resources["social"]["x"] = href
+                elif "youtube.com/" in href_low or "youtu.be/" in href_low:
+                    self.external_resources["social"]["youtube"] = href
+                elif "mlrit.edugrievance.com" in href_low:
+                    self.external_resources["portals"]["grievance"] = href
+                elif "campushub.mlrit.ac.in" in href_low:
+                    self.external_resources["portals"]["campushub"] = href
+                elif "lms.mlrit.ac.in" in href_low:
+                    self.external_resources["portals"]["lms"] = href
+                elif "exams.mlrinstitutions.ac.in" in href_low:
+                    self.external_resources["portals"]["exam-portal"] = href
+                elif "naac.mlrit.ac.in" in href_low:
+                    self.external_resources["portals"]["naac-ssr"] = href
+                elif "alumni.mlrit.ac.in" in href_low:
+                    self.external_resources["portals"]["alumni"] = href
+                elif "brochure" in href_low and href_low.endswith(".pdf"):
+                    self.external_resources["portals"]["brochure"] = href
             norm = normalize_url(href, self.base_url)
             if norm:
                 self._in_a = True
@@ -638,6 +790,12 @@ class LiveWebsiteManager:
         self.access_counts: Dict[str, int] = {}
         self.last_discovery_at: float = 0.0
         self.faculty_cache: Optional[Tuple[List[Dict[str, Any]], float, str]] = None  # (records, expires_at, fetched_iso)
+        self.discovered_resources: Dict[str, Any] = {
+            "social": {},
+            "portals": {},
+            "emails": [],
+            "phones": [],
+        }
 
         # Optional Chroma collection + BM25 index for live website chunks
         self._embeddings = embeddings
@@ -691,6 +849,16 @@ class LiveWebsiteManager:
                 norm_u = normalize_url(u, self.base_url)
                 if norm_u:
                     self.access_counts[norm_u] = int(cnt)
+            dr = raw.get("discovered_resources") or {}
+            if isinstance(dr, dict):
+                self.discovered_resources["social"].update(dr.get("social") or {})
+                self.discovered_resources["portals"].update(dr.get("portals") or {})
+                for em in (dr.get("emails") or []):
+                    if em not in self.discovered_resources["emails"]:
+                        self.discovered_resources["emails"].append(em)
+                for ph in (dr.get("phones") or []):
+                    if ph not in self.discovered_resources["phones"]:
+                        self.discovered_resources["phones"].append(ph)
             logger.info(
                 f"LiveWebsiteManager: loaded {len(self.pages)} cached pages, "
                 f"{len(self.discovered_urls)} discovered URLs, {len(self.frontier)} frontier entries from manifest."
@@ -709,6 +877,7 @@ class LiveWebsiteManager:
                     "discovered_labels": self.discovered_labels,
                     "frontier": [[u, d] for u, d in self.frontier[:500]],
                     "access_counts": self.access_counts,
+                    "discovered_resources": self.discovered_resources,
                     "pages": {u: asdict(rec) for u, rec in self.pages.items()},
                 }
                 tmp_path = self.manifest_path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
@@ -1105,9 +1274,11 @@ class LiveWebsiteManager:
             return None
 
         content_type = (resp.headers.get("content-type") or "").lower()
-        raw_bytes = resp.content[:LIVE_WEB_MAX_PAGE_BYTES]
+        is_pdf_doc = "pdf" in content_type or (norm.lower().endswith(".pdf") and "html" not in content_type)
+        max_bytes = LIVE_WEB_MAX_PDF_BYTES if is_pdf_doc else LIVE_WEB_MAX_PAGE_BYTES
+        raw_bytes = resp.content[:max_bytes]
 
-        if "pdf" in content_type or (norm.lower().endswith(".pdf") and "html" not in content_type):
+        if is_pdf_doc:
             title_hint = self.discovered_labels.get(norm, "")
             title, clean_text = _extract_pdf_bytes_text(raw_bytes, title_hint=title_hint, url=norm)
             if not clean_text:
@@ -1134,6 +1305,7 @@ class LiveWebsiteManager:
             content_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
             section = _infer_section(norm)
             extracted_labels = dict(extractor.link_labels)
+            extracted_ext = extractor.external_resources
 
             all_links = []
             seen_l = set()
@@ -1148,6 +1320,7 @@ class LiveWebsiteManager:
         else:
             return None
 
+        extracted_ext = locals().get("extracted_ext") or {}
         changed = existing is None or existing.deleted or existing.content_hash != content_hash
         rec = PageRecord(
             url=norm,
@@ -1176,6 +1349,15 @@ class LiveWebsiteManager:
             for lbl_u, lbl_txt in extracted_labels.items():
                 if lbl_txt:
                     self.discovered_labels[lbl_u] = lbl_txt
+            if extracted_ext:
+                self.discovered_resources["social"].update(extracted_ext.get("social") or {})
+                self.discovered_resources["portals"].update(extracted_ext.get("portals") or {})
+                for em in (extracted_ext.get("emails") or []):
+                    if em not in self.discovered_resources["emails"]:
+                        self.discovered_resources["emails"].append(em)
+                for ph in (extracted_ext.get("phones") or []):
+                    if ph not in self.discovered_resources["phones"]:
+                        self.discovered_resources["phones"].append(ph)
             if changed:
                 self._index_page_chunks(rec, rebuild_bm25=rebuild_bm25)
             self._save_manifest()
@@ -1228,6 +1410,38 @@ class LiveWebsiteManager:
                 logger.warning(f"LiveWebsite failed to delete Chroma chunks for {url}: {e}")
         self._rebuild_live_bm25()
 
+    def _split_heading_aware(self, rec: PageRecord, splitter: RecursiveCharacterTextSplitter) -> List[Document]:
+        """Splits a PageRecord cleanly along Markdown section headings before size splitting."""
+        raw_sections = re.split(r"\n(?=#{1,3}\s+)", rec.text)
+        docs_out: List[Document] = []
+        chunk_idx = 0
+        for sec_text in raw_sections:
+            sec_text = sec_text.strip()
+            if not sec_text:
+                continue
+            first_line = sec_text.splitlines()[0].strip()
+            heading = re.sub(r"^#{1,3}\s*", "", first_line) if first_line.startswith("#") else (rec.title or rec.section)
+            base_doc = Document(
+                page_content=sec_text,
+                metadata={
+                    "source": rec.title or rec.url,
+                    "source_url": rec.url,
+                    "source_type": "live_web",
+                    "section": rec.section,
+                    "section_heading": heading[:120],
+                    "fetched_at": rec.fetched_at_iso,
+                    "content_hash": rec.content_hash,
+                    "department": "General",
+                    "page": 1,
+                },
+            )
+            sub_chunks = splitter.split_documents([base_doc])
+            for ch in sub_chunks:
+                ch.metadata["chunk_id"] = chunk_idx
+                chunk_idx += 1
+                docs_out.append(ch)
+        return docs_out
+
     def _index_page_chunks(self, rec: PageRecord, rebuild_bm25: bool = True) -> None:
         if not rec.text:
             return
@@ -1241,22 +1455,7 @@ class LiveWebsiteManager:
                 chunk_overlap=CHUNK_OVERLAP,
                 separators=["\n\n", "\n", ". ", " ", ""],
             )
-            base_doc = Document(
-                page_content=rec.text,
-                metadata={
-                    "source": rec.title or rec.url,
-                    "source_url": rec.url,
-                    "source_type": "live_web",
-                    "section": rec.section,
-                    "fetched_at": rec.fetched_at_iso,
-                    "content_hash": rec.content_hash,
-                    "department": "General",
-                    "page": 1,
-                },
-            )
-            chunks = splitter.split_documents([base_doc])
-            for i, ch in enumerate(chunks):
-                ch.metadata["chunk_id"] = i
+            chunks = self._split_heading_aware(rec, splitter)
             if chunks:
                 try:
                     self._chroma.add_documents(chunks)
@@ -1277,23 +1476,7 @@ class LiveWebsiteManager:
         for rec in self.pages.values():
             if rec.deleted or not rec.text:
                 continue
-            doc = Document(
-                page_content=rec.text,
-                metadata={
-                    "source": rec.title or rec.url,
-                    "source_url": rec.url,
-                    "source_type": "live_web",
-                    "section": rec.section,
-                    "fetched_at": rec.fetched_at_iso,
-                    "content_hash": rec.content_hash,
-                    "department": "General",
-                    "page": 1,
-                },
-            )
-            chunks = splitter.split_documents([doc])
-            for i, ch in enumerate(chunks):
-                ch.metadata["chunk_id"] = i
-            all_docs.extend(chunks)
+            all_docs.extend(self._split_heading_aware(rec, splitter))
         self._live_bm25.rebuild(all_docs)
 
     def get_live_faculty_with_status(
@@ -1618,3 +1801,36 @@ class LiveWebsiteManager:
                 )
 
         return ordered[:max_chunks], fetched_records
+
+    def get_coverage_stats(self) -> Dict[str, Any]:
+        """Returns concrete live website discovery and extraction coverage counts."""
+        with self._lock:
+            records = list(self.pages.values())
+            html_ok = sum(1 for r in records if not r.deleted and not r.url.lower().endswith(".pdf") and len(r.text or "") > 0)
+            pdf_ok = sum(1 for r in records if not r.deleted and r.url.lower().endswith(".pdf") and len(r.text or "") > 0)
+            empty_recs = [r.url for r in records if not r.deleted and len(r.text or "") == 0]
+            failed_deleted = [r.url for r in records if r.deleted or r.status_code >= 400]
+            live_faculty_count = len(self.faculty_cache[0]) if self.faculty_cache else 0
+            return {
+                "total_discovered_urls": len(self.discovered_urls),
+                "total_fetched_records": len(records),
+                "html_pages_extracted": html_ok,
+                "pdf_documents_indexed": pdf_ok,
+                "empty_unextracted_count": len(empty_recs),
+                "empty_unextracted_urls": empty_recs[:30],
+                "failed_or_deleted_count": len(failed_deleted),
+                "failed_or_deleted_urls": failed_deleted[:30],
+                "remaining_frontier_count": len(self.frontier),
+                "live_faculty_profiles": live_faculty_count,
+                "last_discovery_iso": datetime.fromtimestamp(self.last_discovery_at, timezone.utc).isoformat() if self.last_discovery_at else "",
+            }
+
+    def get_discovered_resources(self) -> Dict[str, Any]:
+        """Returns footer/header social media, portals, and contact info discovered from live HTML."""
+        with self._lock:
+            return {
+                "social": dict(self.discovered_resources.get("social") or {}),
+                "portals": dict(self.discovered_resources.get("portals") or {}),
+                "emails": list(self.discovered_resources.get("emails") or []),
+                "phones": list(self.discovered_resources.get("phones") or []),
+            }

@@ -467,7 +467,11 @@ class AdministrationDirectory:
 
     def detect_role(self, query: str) -> Optional[str]:
         """Returns the ROLE_CONFIG key matching this query, or None."""
-        query_lower = query.lower()
+        import difflib
+        from conversational_intelligence import normalize_student_query
+
+        normalized_input = normalize_student_query(query or "")
+        query_lower = normalized_input.lower()
         query_norm = query_lower.replace("lakshman", "laxman")
         query_cleaned = re.sub(r"[^\w\s]", " ", query_norm)
         query_cleaned = re.sub(r"\s+", " ", query_cleaned).strip()
@@ -487,16 +491,60 @@ class AdministrationDirectory:
             return best_key
 
         # Fuzzy typo-tolerant matching for founder Sri Marri Laxman Reddy
-        if is_founder_typo_query(query):
+        if is_founder_typo_query(normalized_input):
             return "founder"
+
+        # Fuzzy match against official administrator names & multi-word role aliases
+        q_tokens = [t for t in query_cleaned.split() if len(t) >= 4]
+        best_fuzzy_key = None
+        best_fuzzy_score = 0.0
+        for role_key, entry in self.directory.items():
+            official_name = (entry.get("name") or "").lower()
+            name_clean = re.sub(r"\b(?:dr|sri|mr|ms|mrs|prof)\b", " ", official_name)
+            name_clean = re.sub(r"[^\w\s]", " ", name_clean)
+            name_clean = re.sub(r"\s+", " ", name_clean).strip()
+            name_tokens = [t for t in name_clean.split() if len(t) >= 4 and t not in {"reddy", "kumar", "mlrit", "society", "educational"}]
+            if name_tokens and q_tokens:
+                hits = 0
+                sim_sum = 0.0
+                for nt in name_tokens:
+                    best_tok_sim = max(difflib.SequenceMatcher(None, qt, nt).ratio() for qt in q_tokens)
+                    if best_tok_sim >= 0.80:
+                        hits += 1
+                        sim_sum += best_tok_sim
+                needed = 1 if len(name_tokens) == 1 else 2
+                if hits >= needed:
+                    avg = sim_sum / hits
+                    if avg > best_fuzzy_score:
+                        best_fuzzy_score = avg
+                        best_fuzzy_key = role_key
+
+        if best_fuzzy_key:
+            return best_fuzzy_key
+
+        # Fuzzy role title fallback ("controller of examintions", "govrning body", etc.)
+        for role_key, cfg in ROLE_CONFIG.items():
+            title_clean = cfg["designation"].lower()
+            if difflib.SequenceMatcher(None, query_cleaned, title_clean).ratio() >= 0.78:
+                return role_key
 
         return None
 
     def is_general_administration_query(self, query: str) -> bool:
-        query_lower = query.lower()
-        return any(
+        import difflib
+        from conversational_intelligence import normalize_student_query
+
+        query_lower = normalize_student_query(query or "").lower()
+        if any(
             re.search(r'\b' + k + r'\b', query_lower)
-            for k in ["administration", "admin team", "administrators", "management team", "college management"]
+            for k in ["administration", "admin team", "administrators", "management team", "college management", "college administration"]
+        ):
+            return True
+        words = re.findall(r"[a-z]+", query_lower)
+        return any(
+            len(w) >= 8 and difflib.SequenceMatcher(None, w, target).ratio() >= 0.80
+            for w in words
+            for target in ("administration", "administrators")
         )
 
     def get_role(self, role_key: str) -> Optional[Dict]:

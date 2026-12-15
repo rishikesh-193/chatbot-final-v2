@@ -120,6 +120,14 @@ class EntityRegistry:
         if word_count == 0 or word_count > 5:
             return None
 
+        # Never reduce an informational question ("tell me about...", "what is...",
+        # "overview...") to a navigation-only stub unless the user explicitly asks to open a page.
+        is_explicit_nav = bool(re.search(r"\b(?:open|go to|visit|navigate|link|page|url)\b", q_norm))
+        if not is_explicit_nav and re.search(
+            r"\b(?:tell|what|how|why|who|explain|describe|overview|details|info|information|about)\b", q_norm
+        ):
+            return None
+
         # Administration/office roles — fuzzy alias match.
         if self.administration_directory:
             role_key = self.administration_directory.detect_role(q_norm)

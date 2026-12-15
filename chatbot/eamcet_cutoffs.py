@@ -14,8 +14,9 @@ from typing import Dict, List, Optional, Tuple
 # NOT a permanent or guaranteed cutoff for any other year. Every caller that
 # surfaces this data to a user MUST pair it with DISCLAIMER_SHORT/LONG below.
 
-INSTITUTION = "MLR Institute of Technology, Dundigal, Hyderabad-500043"
+INSTITUTION = "MLR Institute of Technology (Main Campus — EAMCET Code: MLID), Dundigal, Hyderabad-500043"
 EXAM_LABEL = "TG EAMCET"
+DISPLAY_EXAM_LABEL = "TG EAPCET (formerly EAMCET)"
 YEAR_LABEL = "2025-26"
 PHASE_LABEL = "Final Phase"
 
@@ -125,16 +126,15 @@ CUTOFF_DATA: Dict[str, Dict[str, Dict[str, Tuple[Optional[int], Optional[int]]]]
 }
 
 DISCLAIMER_SHORT = (
-    "*Based on TG EAMCET 2025-26 Final Phase historical data — cutoffs vary every year and this is not a "
-    "guarantee of admission.*"
+    "*Based on 2025-26 Final Phase historical cutoff data (TG EAPCET / formerly EAMCET) — "
+    "cutoffs vary every year and this is not a guarantee of admission.*"
 )
 
 DISCLAIMER_LONG = (
-    f"These are **{EXAM_LABEL} {YEAR_LABEL} {PHASE_LABEL}** cutoff ranks for **{INSTITUTION}** — historical "
-    "reference data, not a guarantee for any future year. TG EAMCET cutoff ranks can change every year "
+    f"These are **{YEAR_LABEL} {PHASE_LABEL}** historical cutoff ranks (**{DISPLAY_EXAM_LABEL}**) for **{INSTITUTION}** — "
+    "past cycle data, not a guarantee for any future year. TG EAPCET cutoff ranks change every year "
     "depending on applicant ranks, seat availability, category, gender, competition, and admission trends. "
-    "A rank that fell within the 2025-26 closing rank is not guaranteed to do so in 2026-27 or any later "
-    "admission cycle."
+    "A rank that fell within the 2025-26 closing rank is not guaranteed to do so in later admission cycles."
 )
 
 # ─── Extraction helpers ─────────────────────────────────────────────────────

@@ -1,0 +1,29 @@
+[Unit]
+Description=MLRIT Campus Assistant V2 (FastAPI + Hybrid RAG)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/chatbot-final-v2/chatbot
+EnvironmentFile=/home/ubuntu/chatbot-v2.env
+Environment=HOST=127.0.0.1
+Environment=PORT=8001
+Environment=PDF_DIR=/home/ubuntu/chatbot-final-v2/chatbot/pdfs
+Environment=CHROMA_PERSIST_DIR=/home/ubuntu/chatbot-v2-data/chroma_db
+Environment=LIVE_WEB_ENABLED=true
+Environment=LIVE_WEB_BASE_URL=https://mlrit.ac.in
+Environment=ANONYMIZED_TELEMETRY=False
+ExecStart=/home/ubuntu/chatbot-v2-venv/bin/python -u main.py
+Restart=always
+RestartSec=5
+TimeoutStartSec=120
+StandardOutput=journal
+StandardError=journal
+MemoryHigh=1500M
+MemoryMax=2000M
+
+[Install]
+WantedBy=multi-user.target

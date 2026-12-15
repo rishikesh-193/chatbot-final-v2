@@ -70,38 +70,9 @@ class FacultyIndex:
         return None
 
     def lookup_by_name(self, query: str) -> List[Dict[str, Any]]:
-        """Bidirectional substring match against normalized names — same
-        technique as the previous faculty_directory.py's lookup_person().
-        Falls back to a fuzzy per-token match (e.g. a typo'd or transliterated
-        partial name like "devanand"/"banda") when the exact substring check
-        finds nothing, so a slightly-off spelling still resolves to a real
-        entity lookup instead of falling through to general/off-topic routing."""
-        q_clean = _normalize_name(query)
-        if len(q_clean) < 3:
-            return []
-        results = []
-        for name_clean, rec in self._name_index:
-            if q_clean in name_clean or (len(name_clean) >= 3 and name_clean in q_clean):
-                results.append(rec)
-        if results:
-            return results
-
-        # Fuzzy fallback — only for short, single/two-token queries (a bare name
-        # guess), not full sentences, so this never hijacks unrelated questions.
-        q_tokens = q_clean.split()
-        if not q_tokens or len(q_tokens) > 3:
-            return []
-        close = difflib.get_close_matches(q_clean, self._all_tokens, n=5, cutoff=0.75)
-        if not close:
-            return []
-        matched_names = set()
-        for name_clean, rec in self._name_index:
-            if any(token in name_clean.split() for token in close):
-                key = rec.get("slug") or name_clean
-                if key not in matched_names:
-                    matched_names.add(key)
-                    results.append(rec)
-        return results
+        """Delegate to the unified spelling/initial/transliteration matcher."""
+        from live_faculty import match_faculty_records
+        return match_faculty_records(query, self.records)
 
     def matches_any_name(self, query: str) -> bool:
         """Cheap probe — True if `query` plausibly names a faculty member,

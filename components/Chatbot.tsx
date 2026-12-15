@@ -97,9 +97,12 @@ type ConnectionStatus = 'idle' | 'connecting' | 'online' | 'offline';
 // forwards /chatbot-api/ to it (deploy/nginx/chatbot.conf), so the widget calls
 // the site's own origin: no CORS, no extra public port. A visitor's browser can
 // never reach 127.0.0.1, so that address is only the local-development default.
-const CHATBOT_URL =
-  process.env.NEXT_PUBLIC_CHATBOT_URL ??
+const rawChatbotEnvUrl =
+  process.env.NEXT_PUBLIC_CHATBOT_URL ||
+  process.env.NEXT_PUBLIC_CHATBOT_API_URL ||
   (process.env.NODE_ENV === 'production' ? '/chatbot-api' : 'http://127.0.0.1:8001');
+
+const CHATBOT_URL = rawChatbotEnvUrl.trim().replace(/\/+$/, '');
 
 const PROMO_DISMISSED_KEY = 'mlrit_chat_promo_dismissed';
 
@@ -137,6 +140,7 @@ const DEPARTMENT_SLUGS = [
   'mechanical',
   'aeronautical',
   'mba',
+  'hs',
 ];
 
 const PAGE_LINK_PHRASES: Record<string, { label: string; sentence: (l: string) => string }> = {
@@ -192,6 +196,106 @@ const PAGE_LINK_PHRASES: Record<string, { label: string; sentence: (l: string) =
     label: 'Library page',
     sentence: (l) => `Visit the ${l} for resources and timings.`,
   },
+  'student-life': {
+    label: 'Campus Facilities page',
+    sentence: (l) => `Explore student amenities on the ${l}.`,
+  },
+  policies: {
+    label: 'Admissions Policies page',
+    sentence: (l) => `Read official guidelines on the ${l}.`,
+  },
+  'mandatory-disclosures': {
+    label: 'Mandatory Disclosures page',
+    sentence: (l) => `View statutory disclosures on the ${l}.`,
+  },
+  'citizen-charter': {
+    label: 'Examination Citizen Charter',
+    sentence: (l) => `Check examination services on the ${l}.`,
+  },
+  committees: {
+    label: 'Internal Governance & Committees page',
+    sentence: (l) => `Explore institutional governance on the ${l}.`,
+  },
+  'anti-ragging': {
+    label: 'Anti-Ragging Committee Circular',
+    sentence: (l) => `View the official ${l}.`,
+  },
+  'sc-st': {
+    label: 'SC-ST Committee Circular',
+    sentence: (l) => `View the official ${l}.`,
+  },
+  icc: {
+    label: 'Internal Complaints Committee (ICC) document',
+    sentence: (l) => `View the official ${l}.`,
+  },
+  'women-cell': {
+    label: 'Women Empowerment Cell Circular',
+    sentence: (l) => `View the official ${l}.`,
+  },
+  'student-counsellor': {
+    label: 'Student Counsellor Committee Circular',
+    sentence: (l) => `View the official ${l}.`,
+  },
+  iic: {
+    label: 'Institution Industry Cell Circular',
+    sentence: (l) => `View the official ${l}.`,
+  },
+  rti: {
+    label: 'RTI Committee Circular',
+    sentence: (l) => `View the official ${l}.`,
+  },
+  grievance: {
+    label: 'MLRIT Grievance Portal',
+    sentence: (l) => `Submit or track grievances via the ${l}.`,
+  },
+  instagram: {
+    label: 'official Instagram page',
+    sentence: (l) => `Follow MLRIT on its ${l}.`,
+  },
+  linkedin: {
+    label: 'official LinkedIn page',
+    sentence: (l) => `Connect with MLRIT on its ${l}.`,
+  },
+  facebook: {
+    label: 'official Facebook page',
+    sentence: (l) => `Follow MLRIT on its ${l}.`,
+  },
+  youtube: {
+    label: 'official YouTube channel',
+    sentence: (l) => `Subscribe to MLRIT on its ${l}.`,
+  },
+  twitter: {
+    label: 'official X (Twitter) page',
+    sentence: (l) => `Follow MLRIT on its ${l}.`,
+  },
+  x: {
+    label: 'official X.com page',
+    sentence: (l) => `Follow MLRIT on its ${l}.`,
+  },
+  brochure: {
+    label: 'MLRIT Official Brochure PDF',
+    sentence: (l) => `Download the ${l}.`,
+  },
+  campushub: {
+    label: 'CampusHub Portal',
+    sentence: (l) => `Access student services on the ${l}.`,
+  },
+  lms: {
+    label: 'LMS Portal',
+    sentence: (l) => `Log in to the ${l}.`,
+  },
+  'exam-portal': {
+    label: 'Exam Portal',
+    sentence: (l) => `Check examination updates on the ${l}.`,
+  },
+  obe: {
+    label: 'OBE Portal',
+    sentence: (l) => `Access Outcome-Based Education resources on the ${l}.`,
+  },
+  'naac-ssr': {
+    label: 'NAAC SSR Portal',
+    sentence: (l) => `View accreditation records on the ${l}.`,
+  },
   about: {
     label: 'About MLRIT page',
     sentence: (l) => `Learn more on the ${l}.`,
@@ -233,8 +337,64 @@ const PAGE_LINK_PHRASES: Record<string, { label: string; sentence: (l: string) =
     sentence: (l) => `Check ranking details on the ${l}.`,
   },
   fees: {
-    label: 'Admissions & Fee Structure page',
-    sentence: (l) => `Visit the ${l} for official fee information.`,
+    label: 'Fee Structure page',
+    sentence: (l) => `Visit the ${l} for official fee details.`,
+  },
+  eligibility: {
+    label: 'Admissions Eligibility page',
+    sentence: (l) => `Check qualifying requirements on the ${l}.`,
+  },
+  'b-category': {
+    label: 'B-Category Admissions page',
+    sentence: (l) => `See management quota details on the ${l}.`,
+  },
+  counselling: {
+    label: 'Counselling page',
+    sentence: (l) => `View seat allotment steps on the ${l}.`,
+  },
+  'how-to-apply': {
+    label: 'How to Apply page',
+    sentence: (l) => `Follow admission instructions on the ${l}.`,
+  },
+  'placement-statistics': {
+    label: 'Placement Statistics page',
+    sentence: (l) => `Explore batch-wise placement numbers on the ${l}.`,
+  },
+  recruiters: {
+    label: 'Recruiters page',
+    sentence: (l) => `See visiting companies on the ${l}.`,
+  },
+  certifications: {
+    label: 'Global Certifications page',
+    sentence: (l) => `Explore industry academies on the ${l}.`,
+  },
+  mous: {
+    label: 'MoUs & Partnerships page',
+    sentence: (l) => `View corporate collaborations on the ${l}.`,
+  },
+  timetable: {
+    label: 'Examinations Timetable page',
+    sentence: (l) => `Check exam schedules on the ${l}.`,
+  },
+  syllabus: {
+    label: 'Syllabus page',
+    sentence: (l) => `Browse curriculum documents on the ${l}.`,
+  },
+  regulations: {
+    label: 'Academic Regulations page',
+    sentence: (l) => `Read academic guidelines on the ${l}.`,
+  },
+  results: {
+    label: 'Exam Fee & Results page',
+    sentence: (l) => `Check examination notices on the ${l}.`,
+  },
+  ug: {
+    label: 'Undergraduate Departments page',
+    sentence: (l) => `Explore B.Tech programmes on the ${l}.`,
+  },
+  pg: {
+    label: 'Postgraduate Programmes page',
+    sentence: (l) => `Explore M.Tech and MBA programmes on the ${l}.`,
   },
   scholarships: {
     label: 'Scholarships page',
@@ -397,35 +557,85 @@ function highlightText(text: string, keyPrefix: string, entities?: EntityLink[])
   const hasEntities = !!entities && entities.length > 0;
   const regex = hasEntities
     ? new RegExp(`${buildEntityRegex(entities!).source}|${KEY_INFO_REGEX.source}`, 'g')
-    : KEY_INFO_REGEX;
+    : new RegExp(KEY_INFO_REGEX.source, 'g');
   const entityMap = hasEntities ? new Map(entities!.map((e) => [e.label, e.url])) : null;
 
-  const matches = text.match(regex);
-  if (!matches || matches.length === 0) return text;
-
-  const parts = text.split(regex);
   const nodes: React.ReactNode[] = [];
-  parts.forEach((part, i) => {
-    if (part) nodes.push(<React.Fragment key={`${keyPrefix}-t${i}`}>{part}</React.Fragment>);
-    if (matches[i]) {
-      const href = entityMap?.get(matches[i]);
-      nodes.push(
-        href ? (
-          <SmartLink key={`${keyPrefix}-h${i}`} href={href} className={LINK_TEXT_CLASSNAME}>
-            {matches[i]}
-          </SmartLink>
-        ) : (
-          <strong key={`${keyPrefix}-h${i}`} className="font-semibold text-green-800">
-            {matches[i]}
-          </strong>
-        )
-      );
+  let lastIdx = 0;
+  let idx = 0;
+  for (const m of text.matchAll(regex)) {
+    const start = m.index ?? 0;
+    const matched = m[0];
+    if (start > lastIdx) {
+      nodes.push(<React.Fragment key={`${keyPrefix}-t${idx}`}>{text.slice(lastIdx, start)}</React.Fragment>);
     }
-  });
+    const href = entityMap?.get(matched);
+    nodes.push(
+      href ? (
+        <SmartLink key={`${keyPrefix}-h${idx}`} href={href} className={LINK_TEXT_CLASSNAME}>
+          {matched}
+        </SmartLink>
+      ) : (
+        <strong key={`${keyPrefix}-h${idx}`} className="font-semibold text-green-800">
+          {matched}
+        </strong>
+      )
+    );
+    lastIdx = start + matched.length;
+    idx += 1;
+  }
+  if (idx === 0) return text;
+  if (lastIdx < text.length) {
+    nodes.push(<React.Fragment key={`${keyPrefix}-t${idx}`}>{text.slice(lastIdx)}</React.Fragment>);
+  }
   return nodes;
 }
 
+function unescapeMarkdownLinks(text: string): string {
+  return text.replace(/\\([[\]()])/g, '$1');
+}
+
+function stripBoldMarkers(text: string): string {
+  return text.replace(/\*\*/g, '');
+}
+
 function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
+  // Parse any inline markdown links inside bold text first (e.g. **[Dr P. Subhashini](/faculty/...)**)
+  const linkTokenRe = /\[([^\]]+)\]\(([^)]+)\)/g;
+  const linkMatches = [...inner.matchAll(linkTokenRe)];
+  if (linkMatches.length > 0) {
+    const out: React.ReactNode[] = [];
+    let cursor = 0;
+    linkMatches.forEach((m, idx) => {
+      const start = m.index ?? 0;
+      if (start > cursor) {
+        out.push(
+          <strong key={`${keyPrefix}-bm-t${idx}`} className="font-semibold text-slate-900">
+            {inner.slice(cursor, start)}
+          </strong>
+        );
+      }
+      out.push(
+        <SmartLink
+          key={`${keyPrefix}-bm-l${idx}`}
+          href={m[2]}
+          className={LINK_TEXT_CLASSNAME}
+        >
+          {stripBoldMarkers(m[1])}
+        </SmartLink>
+      );
+      cursor = start + m[0].length;
+    });
+    if (cursor < inner.length) {
+      out.push(
+        <strong key={`${keyPrefix}-bm-tail`} className="font-semibold text-slate-900">
+          {inner.slice(cursor)}
+        </strong>
+      );
+    }
+    return <>{out}</>;
+  }
+
   const boldFallback = <strong className="font-semibold text-slate-900">{inner}</strong>;
   if (!entities || entities.length === 0) return boldFallback;
 
@@ -439,53 +649,79 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
   }
 
   const regex = buildEntityRegex(entities);
-  const matches = inner.match(regex);
-  if (!matches || matches.length === 0) return boldFallback;
-
   const entityMap = new Map(entities.map((e) => [e.label, e.url]));
-  const parts = inner.split(regex);
   const nodes: React.ReactNode[] = [];
-  parts.forEach((part, i) => {
-    if (part) {
+  let lastIdx = 0;
+  let idx = 0;
+  for (const m of inner.matchAll(regex)) {
+    const start = m.index ?? 0;
+    const matched = m[0];
+    if (start > lastIdx) {
       nodes.push(
-        <strong key={`${keyPrefix}-bs-t${i}`} className="font-semibold text-slate-900">
-          {part}
+        <strong key={`${keyPrefix}-bs-t${idx}`} className="font-semibold text-slate-900">
+          {inner.slice(lastIdx, start)}
         </strong>
       );
     }
-    if (matches[i]) {
-      const url = entityMap.get(matches[i]);
-      nodes.push(
-        url ? (
-          <SmartLink key={`${keyPrefix}-bs-l${i}`} href={url} className={LINK_TEXT_CLASSNAME}>
-            {matches[i]}
-          </SmartLink>
-        ) : (
-          <strong key={`${keyPrefix}-bs-s${i}`} className="font-semibold text-slate-900">
-            {matches[i]}
-          </strong>
-        )
-      );
-    }
-  });
+    const url = entityMap.get(matched);
+    nodes.push(
+      url ? (
+        <SmartLink key={`${keyPrefix}-bs-l${idx}`} href={url} className={LINK_TEXT_CLASSNAME}>
+          {matched}
+        </SmartLink>
+      ) : (
+        <strong key={`${keyPrefix}-bs-s${idx}`} className="font-semibold text-slate-900">
+          {matched}
+        </strong>
+      )
+    );
+    lastIdx = start + matched.length;
+    idx += 1;
+  }
+  if (idx === 0) return boldFallback;
+  if (lastIdx < inner.length) {
+    nodes.push(
+      <strong key={`${keyPrefix}-bs-t${idx}`} className="font-semibold text-slate-900">
+        {inner.slice(lastIdx)}
+      </strong>
+    );
+  }
   return <>{nodes}</>;
 }
 
 function parseInline(text: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
-  return text.split(/(\*\*.*?\*\*|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
+  const normalized = unescapeMarkdownLinks(text);
+  return normalized.split(/(\*\*\[[^\]]+\]\([^)]+\)\*\*|\[[^\]]+\]\([^)]+\)|\*\*.*?\*\*)/g).map((part, i) => {
+    const boldLinkMatch = part.match(/^\*\*\[([^\]]+)\]\(([^)]+)\)\*\*$/);
+    if (boldLinkMatch) {
+      return (
+        <SmartLink
+          key={`${keyPrefix}-bl${i}`}
+          href={boldLinkMatch[2]}
+          className={LINK_TEXT_CLASSNAME}
+        >
+          {stripBoldMarkers(boldLinkMatch[1])}
+        </SmartLink>
+      );
+    }
+    const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (linkMatch) {
+      const hasBoldLabel = linkMatch[1].includes('**');
+      return (
+        <SmartLink
+          key={`${keyPrefix}-l${i}`}
+          href={linkMatch[2]}
+          className={LINK_TEXT_CLASSNAME}
+        >
+          {stripBoldMarkers(linkMatch[1])}
+        </SmartLink>
+      );
+    }
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
         <React.Fragment key={`${keyPrefix}-b${i}`}>
           {renderBoldSegment(part.slice(2, -2), `${keyPrefix}-b${i}`, entities)}
         </React.Fragment>
-      );
-    }
-    const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (linkMatch) {
-      return (
-        <SmartLink key={`${keyPrefix}-l${i}`} href={linkMatch[2]} className={LINK_TEXT_CLASSNAME}>
-          {linkMatch[1]}
-        </SmartLink>
       );
     }
     return (
@@ -544,7 +780,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
           key={lineIdx}
           className="text-[0.88rem] font-semibold text-green-900 mt-3 mb-1 first:mt-0 tracking-tight"
         >
-          {headingMatch[1]}
+          {parseInline(headingMatch[1], `${lineIdx}-hd`, entities)}
         </p>
       );
       return;
@@ -873,7 +1109,11 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
         signal: AbortSignal.timeout(60000),
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const statusErr = new Error(`HTTP ${res.status}`);
+        (statusErr as Error & { status?: number }).status = res.status;
+        throw statusErr;
+      }
       const data = await res.json();
 
       setStatus('online');
@@ -893,12 +1133,22 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
       ]);
     } catch (err) {
       console.error('Chatbot request failed:', err);
+      const isTimeout = err instanceof DOMException && err.name === 'TimeoutError';
+      const httpStatus = (err as { status?: number } | null)?.status;
       setStatus('offline');
+      let errorMsg = 'MLRIT Assistant is temporarily unreachable. Please try again in a moment.';
+      if (isTimeout) {
+        errorMsg = 'The request took longer than expected. Please try again.';
+      } else if (httpStatus === 429) {
+        errorMsg = 'Too many requests in a short time. Please wait a moment and try again.';
+      } else if (httpStatus && httpStatus >= 500) {
+        errorMsg = 'MLRIT Assistant is temporarily busy. Please try again in a moment.';
+      }
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: 'MLRIT Assistant is temporarily unreachable. Please try again in a moment.',
+          content: errorMsg,
           timestamp: new Date(),
           isError: true,
         },

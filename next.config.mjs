@@ -18,11 +18,13 @@ function originOf(url) {
 const CONNECT_SRC_EXTRA = Array.from(
   new Set(
     [
-      originOf(process.env.NEXT_PUBLIC_CHATBOT_URL || 'http://127.0.0.1:8001'),
-      'http://127.0.0.1:8001',
+      originOf(process.env.NEXT_PUBLIC_CHATBOT_URL || process.env.NEXT_PUBLIC_CHATBOT_API_URL),
+      ...(process.env.NODE_ENV !== 'production' ? ['http://127.0.0.1:8001', 'http://localhost:8001'] : []),
     ].filter(Boolean)
   )
 );
+
+const CHATBOT_PROXY_ORIGIN = originOf(process.env.CHATBOT_BACKEND_URL);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -93,10 +95,17 @@ const nextConfig = {
       },
     ];
   },
-  // Expose the archived static site at /legacy/* for reference
+  // Expose the archived static site at /legacy/* and optional server-side chatbot proxy (Vercel demo)
   async rewrites() {
     return [
       { source: '/legacy/:path*', destination: '/legacy/:path*' },
+      ...(CHATBOT_PROXY_ORIGIN
+        ? [
+            { source: '/chatbot-api/chat', destination: `${CHATBOT_PROXY_ORIGIN}/chat` },
+            { source: '/chatbot-api/chat/stream', destination: `${CHATBOT_PROXY_ORIGIN}/chat/stream` },
+            { source: '/chatbot-api/health', destination: `${CHATBOT_PROXY_ORIGIN}/health` },
+          ]
+        : []),
     ];
   },
   async redirects() {
