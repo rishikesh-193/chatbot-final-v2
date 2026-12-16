@@ -3236,13 +3236,15 @@ class CollegeAssistant:
                 answer = f"**{code_match.group(1).upper()}** matches:\n\n"
                 for hit in code_hits[:10]:
                     answer += f"- **{hit['title']}** — {hit['program'].upper()}, {hit['regulation'].upper()}, Semester {hit['sem']}\n"
+                answer += "\nYou can also explore other regulations, departments and semesters on the [official MLRIT syllabus page](/examinations/syllabus)."
                 return {
                     "answer": answer,
                     "sources": [],
                     "navigation_target": "syllabus",
-                    "navigation_url": "/examinations/syllabus",
+                    "navigation_url": None,
                     "confidence": 1.0,
                     "query_type": "academic",
+                    "_skip_entity_scan": True,
                 }
             return {
                 "answer": f"I couldn't find confirmed syllabus details for course code \"{code_match.group(1).upper()}\". Could you double-check the code or share the department and regulation?",
@@ -3342,7 +3344,7 @@ class CollegeAssistant:
 
         # Also catch single-turn combined specs without the word "syllabus" when unambiguous (e.g. "R22 CSE 3-1" or "CSE R22 3-1")
         if not is_fresh_syllabus_query and not is_short_selection and not explicit_non_syllabus:
-            has_reg_tok = bool(re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm))
+            has_reg_tok = bool(re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", q_norm))
             has_dept_tok = self._extract_syllabus_program(message, q_norm) in self.syllabus_index.get_programs()
             if has_reg_tok and has_dept_tok and (has_sem_code or has_sem_word or bool(year_word_match)):
                 is_fresh_syllabus_query = True
@@ -3353,7 +3355,7 @@ class CollegeAssistant:
             return None
 
         # Parse regulation, department, year, and semester from current message
-        reg_match = re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm)
+        reg_match = re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", q_norm)
         msg_reg = reg_match.group(1) if reg_match else None
         msg_dept = self._extract_syllabus_program(message, q_norm)
 
@@ -3475,6 +3477,47 @@ class CollegeAssistant:
                 "navigation_url": "/examinations/syllabus",
                 "confidence": 0.5,
                 "query_type": "academic",
+            }
+
+        # Validate regulation even when department is not selected yet (e.g. "R24 syllabus")
+        if reg_key and reg_key not in self._REGULATION_ORDER:
+            valid_all_regs = ", ".join(r.upper() for r in self._REGULATION_ORDER)
+            if dept_key and dept_key in avail_programs:
+                dept_disp = self._SYLLABUS_DEPT_LABELS.get(dept_key, dept_key.upper())
+                dept_regs = [r for r in self._REGULATION_ORDER if r in self.syllabus_index.get_regulations(dept_key)]
+                valid_regs_str = ", ".join(r.upper() for r in dept_regs) or valid_all_regs
+                state["regulation"] = None
+                self._syllabus_state[session_id] = state
+                return {
+                    "answer": (
+                        f"The **{reg_key.upper()}** regulation isn't available for **{dept_disp}**. "
+                        f"Available regulations for {dept_disp}: **{valid_regs_str}**.\n\n"
+                        f"Please share one of those regulations"
+                        + ("" if sem_num else " (and your semester, e.g. `R22 3-1`)")
+                        + ", or explore other regulations, departments and semesters on the [official MLRIT syllabus page](/examinations/syllabus)."
+                    ),
+                    "sources": [],
+                    "navigation_target": "syllabus",
+                    "navigation_url": None,
+                    "confidence": 0.7,
+                    "query_type": "academic",
+                    "_skip_entity_scan": True,
+                }
+            state["regulation"] = None
+            self._syllabus_state[session_id] = state
+            return {
+                "answer": (
+                    f"The **{reg_key.upper()}** regulation isn't published in MLRIT's syllabus records. "
+                    f"Available regulations are **{valid_all_regs}**.\n\n"
+                    "Please reply with one of those regulations (and department/semester if needed), "
+                    "or explore all regulations, departments and semesters on the [official MLRIT syllabus page](/examinations/syllabus)."
+                ),
+                "sources": [],
+                "navigation_target": "syllabus",
+                "navigation_url": None,
+                "confidence": 0.7,
+                "query_type": "academic",
+                "_skip_entity_scan": True,
             }
 
         # Validate compatibility when both department and regulation are provided
@@ -3625,13 +3668,18 @@ class CollegeAssistant:
         yr_idx = (sem_num + 1) // 2
         sem_idx = 1 if sem_num % 2 == 1 else 2
         prose_desc = f"{year_ord_words.get(yr_idx, f'Year {yr_idx}')}, {sem_in_yr_words.get(sem_idx, f'Sem {sem_idx}')}"
-        page_url = f"/departments/syllabus/{dept_key}/{reg_key}"
+        has_dept_syllabus_page = (
+            dept_key in ("cse", "cse-ds", "aiml", "ece", "eee", "mechanical", "aeronautical")
+            and reg_key in ("r25", "r22", "mlr20", "mlr18")
+        )
+        dept_page_url = f"/departments/syllabus/{dept_key}/{reg_key}" if has_dept_syllabus_page else None
+        syllabus_portal_url = "/examinations/syllabus"
 
         lines = [f"Here's your **{reg_key.upper()} {dept_disp}** {prose_desc} syllabus."]
         if complete_pdf:
             lines.append(f"[View {reg_key.upper()} {dept_disp} {sem_code} syllabus]({complete_pdf['url']})")
-        else:
-            lines.append(f"You can open the syllabus details on the [{dept_disp} {reg_key.upper()} Syllabus page]({page_url}).")
+        elif dept_page_url:
+            lines.append(f"You can open the syllabus details on the [{dept_disp} {reg_key.upper()} Syllabus page]({dept_page_url}).")
 
         if courses:
             lines.append("**Subjects included:**")
@@ -3641,11 +3689,27 @@ class CollegeAssistant:
                 else:
                     lines.append(f"- **{c['code']}** — {c['title']}")
 
+        if complete_pdf and dept_page_url:
+            closing_nav = (
+                f"You can also view all semesters on the [{dept_disp} {reg_key.upper()} syllabus page]({dept_page_url}) "
+                f"or explore other regulations, departments and semesters on the [official MLRIT syllabus page]({syllabus_portal_url})."
+            )
+        else:
+            closing_nav = (
+                f"You can also explore other regulations, departments and semesters on the "
+                f"[official MLRIT syllabus page]({syllabus_portal_url})."
+            )
+
+        body_blocks = ["\n\n".join(lines[:2])]
+        if len(lines) > 2:
+            body_blocks.append("\n".join(lines[2:]))
+        body_blocks.append(closing_nav)
+
         # Clear active prompt once syllabus lookup completes cleanly
         self._syllabus_state.pop(session_id, None)
 
         return {
-            "answer": "\n\n".join(lines[:2]) + ("\n\n" + "\n".join(lines[2:]) if len(lines) > 2 else ""),
+            "answer": "\n\n".join(b for b in body_blocks if b),
             "sources": [],
             "navigation_target": "syllabus",
             "navigation_url": None,
@@ -3656,7 +3720,7 @@ class CollegeAssistant:
                 "selected": selected_snapshot,
                 "options": [],
                 "complete_pdf": complete_pdf,
-                "syllabus_page_url": page_url,
+                "syllabus_page_url": dept_page_url or syllabus_portal_url,
                 "courses": [
                     {"code": c["code"], "title": c["title"], "pdf": c.get("pdf", "")}
                     for c in courses if c.get("code") and c.get("title")
