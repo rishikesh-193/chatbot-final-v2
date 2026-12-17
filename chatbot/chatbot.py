@@ -238,6 +238,7 @@ class CollegeAssistant:
         # without re-running routing, retrieval, or any LLM call at all.
         self._response_cache: "OrderedDict[str, Tuple[Dict[str, Any], float]]" = OrderedDict()
         self._syllabus_state: Dict[str, Dict[str, Any]] = {}
+        self._last_syllabus_context: Dict[str, Dict[str, Any]] = {}
         self._CACHE_TTL_SECONDS = 600
         self._CACHE_MAX_ENTRIES = 500
 
@@ -599,8 +600,16 @@ class CollegeAssistant:
         """
         profiler = profiler or RequestProfiler(query=message)
 
+        has_session_ctx = bool(
+            self._syllabus_state.get(session_id)
+            or self._last_syllabus_context.get(session_id)
+            or self.clubs_resolver.session_club.get(session_id)
+        )
+        is_confirm_phrase = bool(
+            self._SYLLABUS_CONFIRM_RE.match(re.sub(r"[^\w\s]", " ", message.lower()).strip())
+        )
         cache_key = None
-        if not conversation_history:
+        if not conversation_history and not has_session_ctx and not is_confirm_phrase:
             cache_key = re.sub(r"\s+", " ", message.strip().lower())
             cached = self._cache_get(cache_key)
             if cached is not None:
@@ -737,7 +746,13 @@ class CollegeAssistant:
             followup_context = sub_queries[-1] if sub_queries else message
             result = self._append_followups(result, followup_context)
 
-        if cache_key is not None and not result.get("syllabus_ui") and not result.get("clubs_ui"):
+        if (
+            cache_key is not None
+            and not result.get("syllabus_ui")
+            and not result.get("clubs_ui")
+            and result.get("query_type") != "academic"
+            and not self._syllabus_state.get(session_id)
+        ):
             self._cache_set(cache_key, result)
 
         profiler.finalize(REQUEST_PIPELINE_STAGES)
@@ -861,6 +876,19 @@ class CollegeAssistant:
         if re.search(r"\b(?:compare|comparison|vs\.?|versus|difference\s+between)\b", raw, re.I):
             return None
         if re.search(r"\b(?:being\s+(?:ragged|harassed|bullied)|help)\b", raw, re.I) and re.search(r"\b(?:ragging|ragged|harassment|harassed)\b", raw, re.I):
+            return None
+
+        # Never split a single syllabus specification or parameter list (e.g. "R22 , III- 1 CSE", "R22, CSE, 3-1")
+        raw_low_pre = raw.lower()
+        has_syl_param = bool(
+            re.search(r"\b(?:r\s*(?:25|24|22)|mlr\s*(?:20|18)|syllabus|syllabi|syallabus|sylabus|syllbus|syllabous|curriculum)\b", raw_low_pre)
+            or re.search(r"(?<![a-z0-9])(?:iv|iii|ii|i|[1-4])\s*[-–—]\s*(?:ii|i|[12])(?![a-z0-9])", raw_low_pre)
+        )
+        has_non_syl_compound_topic = bool(
+            re.search(r"\b(?:fees?|tuition|placements?|admissions?|eligibility|scholarships?|hostels?|transport|hod|faculty|clubs?|events?|ranking|governance|founder)\b", raw_low_pre)
+            or re.search(r"\b(?:tell\s+me\s+about|what\s+is)\b.*\band\b", raw_low_pre)
+        )
+        if has_syl_param and not has_non_syl_compound_topic:
             return None
 
         # 1. Punctuated multi-sentence splitting
@@ -3100,6 +3128,15 @@ class CollegeAssistant:
         "mechanical": "Mechanical",
         "aeronautical": "Aeronautical",
     }
+    _SYLLABUS_DEPT_FULL_NAMES = {
+        "cse": "Computer Science and Engineering",
+        "aiml": "Artificial Intelligence and Machine Learning",
+        "cse-ds": "CSE (Data Science)",
+        "ece": "Electronics and Communication Engineering",
+        "eee": "Electrical and Electronics Engineering",
+        "mechanical": "Mechanical Engineering",
+        "aeronautical": "Aeronautical Engineering",
+    }
     _SYLLABUS_PDF_PREFIX = {
         "cse": "cse",
         "aiml": "aiml",
@@ -3120,14 +3157,60 @@ class CollegeAssistant:
         8: "4-2 (Sem 8)",
     }
 
+    _ROMAN_NUMERALS = {
+        "i": 1, "ii": 2, "iii": 3, "iv": 4,
+        "v": 5, "vi": 6, "vii": 7, "viii": 8,
+    }
+    _YEAR_ORD_SUFFIX = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", 6: "6th", 7: "7th", 8: "8th"}
+    _SYLLABUS_CONFIRM_RE = re.compile(
+        r"^(?:(?:ok|okay|sure|yes|yep|yup|alright|please|go\s+ahead)\s+)*"
+        r"(?:"
+        r"(?:share|send|show|open|give(?:\s+me)?)\s+(?:it|them|that|the\s+(?:pdfs?|syllabus|syllabi|copies|links?|files?))"
+        r"|(?:share|send|open|show(?:\s+me)?)"
+        r"|(?:ok|okay|sure|yes|yep|yup|alright|yes\s+please|go\s+ahead)"
+        r"|(?:the\s+)?(?:pdfs?|links?|copies)"
+        r")[\s?!.]*$",
+        re.IGNORECASE,
+    )
+
     @staticmethod
     def _normalize_syllabus_query(text: str) -> str:
-        q = text.lower().strip()
-        q = re.sub(r"\b([1-4])\s+(st|nd|rd|th)\b", r"\1\2", q)
+        q = re.sub(r"[,;/()\[\]]+", " ", (text or "").lower().strip())
+        q = re.sub(r"\s+", " ", q).strip()
         q = re.sub(r"\bb\s*\.?\s*tech\b", "btech", q)
         q = re.sub(r"\bm\s*\.?\s*tech\b", "mtech", q)
-        q = re.sub(r"\b(\d)\s*-\s*(\d)\b", r"\1-\2", q)
-        return re.sub(r"\s+", " ", q)
+        # Normalize spaced regulation codes ("r 22" -> "r22", "mlr 20" -> "mlr20")
+        q = re.sub(r"\b(r)\s*(25|24|22)\b", r"\1\2", q)
+        q = re.sub(r"\b(mlr)\s*(20|18)\b", r"\1\2", q)
+        # Convert hyphenated Roman/mixed semester specs ("III- 1", "iii-i", "IV - II", "3 - 1") -> "3-1"
+        roman_map = CollegeAssistant._ROMAN_NUMERALS
+        ord_suffix = CollegeAssistant._YEAR_ORD_SUFFIX
+
+        def _repl_roman_pair(m: re.Match) -> str:
+            left, right = m.group(1), m.group(2)
+            l_val = roman_map.get(left, left)
+            r_val = roman_map.get(right, right)
+            return f"{l_val}-{r_val}"
+
+        q = re.sub(
+            r"(?<![a-z0-9])(viii|vii|vi|iv|v|iii|ii|i|[1-8])\s*[-–—]+\s*(ii|i|\d)(?![a-z0-9])",
+            _repl_roman_pair,
+            q,
+        )
+        # Convert Roman numerals immediately before year/yr ("iii year", "iv yr") -> "3rd year"
+        q = re.sub(
+            r"(?<![a-z0-9])(iv|iii|ii|i)\s*(?:st|nd|rd|th)?\s*(?=y(?:ea)?rs?\b)",
+            lambda m: f"{ord_suffix[roman_map[m.group(1)]]} ",
+            q,
+        )
+        # Convert Roman numerals immediately before sem/semester ("i semester", "ii sem") -> "1st semester"
+        q = re.sub(
+            r"(?<![a-z0-9])(viii|vii|vi|iv|v|iii|ii|i)\s*(?:st|nd|rd|th)?\s*(?=sem(?:ester)?s?\b)",
+            lambda m: f"{ord_suffix[roman_map[m.group(1)]]} ",
+            q,
+        )
+        q = re.sub(r"\b([1-8])\s+(st|nd|rd|th)\b", r"\1\2", q)
+        return re.sub(r"\s+", " ", q).strip()
 
     @staticmethod
     def _has_fuzzy_syllabus_word(q_norm: str) -> bool:
@@ -3197,6 +3280,12 @@ class CollegeAssistant:
         filename = f"{prefix}-{reg_key}-syllabus.pdf"
         candidate = Path(FRONTEND_ROOT) / "public" / "syllabus" / filename
         if candidate.exists():
+            try:
+                with candidate.open("rb") as fh:
+                    if not fh.read(5).startswith(b"%PDF"):
+                        return None
+            except OSError:
+                return None
             label_dept = self._SYLLABUS_DEPT_LABELS.get(program_key, program_key.upper())
             return {
                 "label": f"Download {label_dept} {reg_key.upper()} Syllabus PDF",
@@ -3212,6 +3301,88 @@ class CollegeAssistant:
     ) -> Optional[Dict[str, Any]]:
         q_norm = self._normalize_syllabus_query(message)
         active_state = self._syllabus_state.get(session_id)
+
+        # Recover active/recent syllabus state from explicit conversation_history if needed
+        last_asst_low = ""
+        if conversation_history:
+            last_asst_low = next(
+                (t.get("content", "") for t in reversed(conversation_history) if t.get("role") == "assistant"),
+                "",
+            ).lower()
+
+        if active_state is None and conversation_history:
+            asst_asks_syllabus = (
+                "regulation" in last_asst_low
+                and "department" in last_asst_low
+                and "semester" in last_asst_low
+            )
+            if asst_asks_syllabus:
+                recovered = {"regulation": None, "department": None, "year": None, "sem": None}
+                for turn in conversation_history[-6:]:
+                    if turn.get("role") != "user":
+                        continue
+                    t_norm = self._normalize_syllabus_query(turn.get("content", ""))
+                    if reg_m := re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", t_norm):
+                        recovered["regulation"] = reg_m.group(1)
+                    if dept_m := self._extract_syllabus_program(turn.get("content", ""), t_norm):
+                        recovered["department"] = dept_m
+                    if ys_m := re.search(r"\b([1-4])-([12])\b", t_norm):
+                        yr_v, sem_in_yr = int(ys_m.group(1)), int(ys_m.group(2))
+                        recovered["year"] = yr_v
+                        recovered["sem"] = (yr_v - 1) * 2 + sem_in_yr
+                active_state = recovered
+
+        # Handle confirmation/follow-up requests ("okay share it", "send it", "give me the pdf", "yes", "open it", "show me")
+        is_confirmation_msg = bool(self._SYLLABUS_CONFIRM_RE.match(re.sub(r"[^\w\s]", " ", q_norm).strip()))
+        if is_confirmation_msg:
+            confirm_state = None
+            if active_state:
+                confirm_state = dict(active_state)
+            elif (
+                session_id in self._last_syllabus_context
+                and ("syllabus" in last_asst_low or not conversation_history)
+            ):
+                confirm_state = dict(self._last_syllabus_context[session_id])
+
+            if confirm_state is not None:
+                c_reg = confirm_state.get("regulation")
+                c_dept = confirm_state.get("department")
+                c_sem = confirm_state.get("sem")
+                if not c_reg or not c_dept or not c_sem:
+                    missing = []
+                    if not c_reg:
+                        missing.append("Regulation (R25, R22, MLR20, or MLR18)")
+                    if not c_dept:
+                        missing.append("Department (e.g., CSE, AIML, ECE, EEE, Mechanical, Aeronautical)")
+                    if not c_sem:
+                        missing.append("Semester (e.g., 3-1)")
+                    return {
+                        "answer": (
+                            "I'm ready to share the syllabus — I just need the missing detail(s): "
+                            + ", ".join(missing)
+                            + ".\n\nFor example, you can reply `R22 CSE 3-1`."
+                        ),
+                        "sources": [],
+                        "navigation_target": "syllabus",
+                        "navigation_url": None,
+                        "confidence": 0.9,
+                        "query_type": "academic",
+                        "_skip_entity_scan": True,
+                    }
+                # All details already available -> jump directly to resolution below
+                state = confirm_state
+                is_short_selection = True
+                is_fresh_syllabus_query = False
+                reg_key = c_reg
+                dept_key = c_dept
+                year_num = confirm_state.get("year") or ((c_sem + 1) // 2)
+                sem_num = c_sem
+                # Fast-forward past parsing by setting a flag
+                _confirmed_ready = True
+            else:
+                _confirmed_ready = False
+        else:
+            _confirmed_ready = False
 
         # Allow graceful cancellation while syllabus clarification is active
         if active_state and re.fullmatch(
@@ -3300,169 +3471,180 @@ class CollegeAssistant:
         )
 
         # Never swallow rank/cutoff/placement/faculty/hostel/fee/admission queries unless syllabus is explicitly named
-        explicit_non_syllabus = any(
-            re.search(r"\b" + re.escape(w) + r"\b", q_norm)
-            for w in [
-                "eamcet", "eapcet", "cutoff", "cutoffs", "rank", "closing rank", "fee", "fees",
-                "hostel", "placement", "placements", "hod", "faculty", "admission", "admissions",
-                "timetable", "timetables", "result", "results", "club", "clubs",
-            ]
-        )
-        if explicit_non_syllabus and not has_syllabus_word:
-            if active_state:
-                self._syllabus_state.pop(session_id, None)
-            return None
-
-        is_fresh_syllabus_query = (
-            not is_explicit_step_reply
-            and (
-                has_syllabus_word
-                or any(k in q_norm for k in [
-                    "subjects in", "subjects for", "semester subjects", "which subjects",
-                    "curriculum for", "what subjects", "list of subjects", "subjects of",
-                ])
-                or (has_sem_code and (has_curriculum_kw or (not active_state and len(q_norm.split()) <= 5)))
-                or (bool(year_word_match) and has_curriculum_kw)
-                or ("subject" in q_norm and any(w in q_norm for w in ["sem", "semester", "year"]))
+        if _confirmed_ready:
+            year_ord_words = {1: "first-year", 2: "second-year", 3: "third-year", 4: "fourth-year"}
+            sem_in_yr_words = {1: "first-semester", 2: "second-semester"}
+            avail_programs = self.syllabus_index.get_programs()
+        else:
+            explicit_non_syllabus = any(
+                re.search(r"\b" + re.escape(w) + r"\b", q_norm)
+                for w in [
+                    "eamcet", "eapcet", "cutoff", "cutoffs", "rank", "closing rank", "fee", "fees",
+                    "hostel", "placement", "placements", "hod", "faculty", "admission", "admissions",
+                    "timetable", "timetables", "result", "results", "club", "clubs",
+                ]
             )
-        )
+            if explicit_non_syllabus and not has_syllabus_word:
+                if active_state:
+                    self._syllabus_state.pop(session_id, None)
+                return None
 
-        # Short or combined follow-up when syllabus state is active (e.g., "R22 CSE 3-1", "CSE 3-1", "3-1", "1st sem")
-        is_short_selection = False
-        if is_explicit_step_reply:
-            is_short_selection = True
-        elif not is_fresh_syllabus_query and active_state and not explicit_non_syllabus:
-            word_cnt = len(q_norm.split())
-            if word_cnt <= 10 and (
-                re.search(r"\b(r25|r22|mlr20|mlr18)\b", q_norm)
-                or (self._extract_syllabus_program(message, q_norm) is not None)
-                or has_sem_code
-                or has_sem_word
-                or bool(year_word_match)
-            ):
+            is_fresh_syllabus_query = (
+                not is_explicit_step_reply
+                and (
+                    has_syllabus_word
+                    or any(k in q_norm for k in [
+                        "subjects in", "subjects for", "semester subjects", "which subjects",
+                        "curriculum for", "what subjects", "list of subjects", "subjects of",
+                    ])
+                    or (has_sem_code and (has_curriculum_kw or (not active_state and len(q_norm.split()) <= 5)))
+                    or (bool(year_word_match) and has_curriculum_kw)
+                    or ("subject" in q_norm and any(w in q_norm for w in ["sem", "semester", "year"]))
+                )
+            )
+
+            # Short or combined follow-up when syllabus state is active (e.g., "R22 , III- 1 CSE", "CSE 3-1", "3-1", "1st sem")
+            is_short_selection = False
+            if is_explicit_step_reply:
                 is_short_selection = True
+            elif not is_fresh_syllabus_query and active_state is not None and not explicit_non_syllabus:
+                word_cnt = len(q_norm.split())
+                if word_cnt <= 12 and (
+                    re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", q_norm)
+                    or (self._extract_syllabus_program(message, q_norm) is not None)
+                    or has_sem_code
+                    or has_sem_word
+                    or bool(year_word_match)
+                ):
+                    is_short_selection = True
 
-        # Also catch single-turn combined specs without the word "syllabus" when unambiguous (e.g. "R22 CSE 3-1" or "CSE R22 3-1")
-        if not is_fresh_syllabus_query and not is_short_selection and not explicit_non_syllabus:
-            has_reg_tok = bool(re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", q_norm))
-            has_dept_tok = self._extract_syllabus_program(message, q_norm) in self.syllabus_index.get_programs()
-            if has_reg_tok and has_dept_tok and (has_sem_code or has_sem_word or bool(year_word_match)):
-                is_fresh_syllabus_query = True
+            # Also catch single-turn combined specs without the word "syllabus" when unambiguous (e.g. "R22 , III- 1 CSE" or "CSE R22 3-1")
+            if not is_fresh_syllabus_query and not is_short_selection and not explicit_non_syllabus:
+                has_reg_tok = bool(re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", q_norm))
+                has_dept_tok = self._extract_syllabus_program(message, q_norm) in self.syllabus_index.get_programs()
+                if has_reg_tok and has_dept_tok and (has_sem_code or has_sem_word or bool(year_word_match)):
+                    is_fresh_syllabus_query = True
 
-        if not is_fresh_syllabus_query and not is_short_selection:
-            if active_state:
-                self._syllabus_state.pop(session_id, None)
-            return None
+            if not is_fresh_syllabus_query and not is_short_selection:
+                if active_state is not None:
+                    self._syllabus_state.pop(session_id, None)
+                return None
 
-        # Parse regulation, department, year, and semester from current message
-        reg_match = re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", q_norm)
-        msg_reg = reg_match.group(1) if reg_match else None
-        msg_dept = self._extract_syllabus_program(message, q_norm)
+            # Parse regulation, department, year, and semester from current message
+            reg_match = re.search(r"\b(r25|r24|r22|mlr20|mlr18)\b", q_norm)
+            msg_reg = reg_match.group(1) if reg_match else None
+            msg_dept = self._extract_syllabus_program(message, q_norm)
 
-        # Also check if message mentioned an unsupported B.Tech/PG dept (e.g., "IT syllabus", "MBA syllabus", "CSIT syllabus")
-        if not msg_dept:
-            fallback_dept = self.query_router.extract_department(re.sub(r"\bfirst\s+year\b", "", q_norm))
-            if fallback_dept:
-                msg_dept = fallback_dept.lower().replace(" ", "-")
+            # Also check if message mentioned an unsupported B.Tech/PG dept (e.g., "IT syllabus", "MBA syllabus", "CSIT syllabus")
+            if not msg_dept:
+                fallback_dept = self.query_router.extract_department(re.sub(r"\bfirst\s+year\b", "", q_norm))
+                if fallback_dept:
+                    msg_dept = fallback_dept.lower().replace(" ", "-")
 
-        msg_year = year_map.get(year_word_match.group(1)) if year_word_match else None
-        msg_sem = None
-        invalid_sem_code: Optional[str] = None
+            msg_year = year_map.get(year_word_match.group(1)) if year_word_match else None
+            msg_sem = None
+            invalid_sem_code: Optional[str] = None
 
-        year_sem_match = re.search(r"\b([1-8])-([12])\b", q_norm)
-        if year_sem_match:
-            yr_v = int(year_sem_match.group(1))
-            sem_in_yr = int(year_sem_match.group(2))
-            if 1 <= yr_v <= 4:
-                msg_year = yr_v
-                msg_sem = (yr_v - 1) * 2 + sem_in_yr
+            year_sem_match = re.search(r"\b([1-8])-([12])\b", q_norm)
+            if year_sem_match:
+                yr_v = int(year_sem_match.group(1))
+                sem_in_yr = int(year_sem_match.group(2))
+                if 1 <= yr_v <= 4:
+                    msg_year = yr_v
+                    msg_sem = (yr_v - 1) * 2 + sem_in_yr
+                else:
+                    invalid_sem_code = f"{yr_v}-{sem_in_yr}"
             else:
-                invalid_sem_code = f"{yr_v}-{sem_in_yr}"
-        else:
-            # Ordinal semester within year: "third year first semester", "3rd year 1st sem", or "1st sem"
-            ord_sem_in_yr = re.search(r"\b(first|1st|i|second|2nd|ii)\s*sem(?:ester)?\b", q_norm)
-            explicit_sem_num = re.search(r"\bsem(?:ester)?\s*(\d{1,2})\b", q_norm)
-            ord_abs_sem = re.search(r"\b(third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th)\s*sem(?:ester)?\b", q_norm)
-            ord_abs_map = {"third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5, "sixth": 6, "6th": 6, "seventh": 7, "7th": 7, "eighth": 8, "8th": 8}
-
-            effective_year = msg_year or (active_state.get("year") if (active_state and not is_fresh_syllabus_query) else None)
-            if ord_sem_in_yr:
-                sem_token = ord_sem_in_yr.group(1)
-                part_idx = 1 if sem_token in ("first", "1st", "i") else 2
-                if effective_year in (1, 2, 3, 4):
-                    msg_year = effective_year
-                    msg_sem = (effective_year - 1) * 2 + part_idx
+                # Check digit out-of-range hyphenated sem codes like "3-5" or "5-3"
+                bad_dash = re.search(r"\b(\d)-(\d)\b", q_norm)
+                if bad_dash and bad_dash.group(2) not in ("1", "2"):
+                    invalid_sem_code = f"{bad_dash.group(1)}-{bad_dash.group(2)}"
                 else:
-                    msg_sem = part_idx
-                    msg_year = 1
-            elif ord_abs_sem:
-                msg_sem = ord_abs_map[ord_abs_sem.group(1)]
-                msg_year = (msg_sem + 1) // 2
-            elif explicit_sem_num:
-                sem_val = int(explicit_sem_num.group(1))
-                if 1 <= sem_val <= 2 and effective_year in (1, 2, 3, 4):
-                    msg_year = effective_year
-                    msg_sem = (effective_year - 1) * 2 + sem_val
-                elif 1 <= sem_val <= 8:
-                    msg_sem = sem_val
-                    msg_year = (sem_val + 1) // 2
-                else:
-                    invalid_sem_code = f"Semester {sem_val}"
+                    # Ordinal semester within year: "third year first semester", "3rd year 1st sem", or "1st sem"
+                    ord_sem_in_yr = re.search(r"\b(first|1st|i|second|2nd|ii)\s*sem(?:ester)?\b", q_norm)
+                    explicit_sem_num = re.search(r"\bsem(?:ester)?\s*(\d{1,2})\b", q_norm)
+                    ord_abs_sem = re.search(r"\b(third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th)\s*sem(?:ester)?\b", q_norm)
+                    ord_abs_map = {"third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5, "sixth": 6, "6th": 6, "seventh": 7, "7th": 7, "eighth": 8, "8th": 8}
 
-        # Handle clearly out-of-range semester immediately (e.g. "R22 CSE 5-1" or "Sem 10")
-        if invalid_sem_code:
-            return {
-                "answer": f"**{invalid_sem_code}** isn't a valid B.Tech semester (valid semesters are **1-1** through **4-2**). Please reply with a valid semester code like **3-1**.",
-                "sources": [],
-                "navigation_target": "syllabus",
-                "navigation_url": "/examinations/syllabus",
-                "confidence": 0.5,
-                "query_type": "academic",
-            }
+                    effective_year = msg_year or (active_state.get("year") if (active_state and not is_fresh_syllabus_query) else None)
+                    if ord_sem_in_yr:
+                        sem_token = ord_sem_in_yr.group(1)
+                        part_idx = 1 if sem_token in ("first", "1st", "i") else 2
+                        if effective_year in (1, 2, 3, 4):
+                            msg_year = effective_year
+                            msg_sem = (effective_year - 1) * 2 + part_idx
+                        else:
+                            msg_sem = part_idx
+                            msg_year = 1
+                    elif ord_abs_sem:
+                        msg_sem = ord_abs_map[ord_abs_sem.group(1)]
+                        msg_year = (msg_sem + 1) // 2
+                    elif explicit_sem_num:
+                        sem_val = int(explicit_sem_num.group(1))
+                        if 1 <= sem_val <= 2 and effective_year in (1, 2, 3, 4):
+                            msg_year = effective_year
+                            msg_sem = (effective_year - 1) * 2 + sem_val
+                        elif 1 <= sem_val <= 8:
+                            msg_sem = sem_val
+                            msg_year = (sem_val + 1) // 2
+                        else:
+                            invalid_sem_code = f"Semester {sem_val}"
 
-        # Build / merge state
-        if is_fresh_syllabus_query and not is_short_selection:
-            state = {
-                "regulation": msg_reg,
-                "department": msg_dept,
-                "year": msg_year,
-                "sem": msg_sem,
-            }
-        else:
-            state = dict(active_state or {"regulation": None, "department": None, "year": None, "sem": None})
-            prior_year = state.get("year")
-            if msg_reg:
-                state["regulation"] = msg_reg
-            if msg_dept:
-                state["department"] = msg_dept
-            # If user had specified a year earlier (e.g. 3rd year) and now supplied a semester
-            if msg_sem:
-                if prior_year and not msg_year and not year_sem_match and msg_sem in (1, 2):
-                    state["sem"] = (prior_year - 1) * 2 + msg_sem
-                    state["year"] = prior_year
-                elif prior_year and msg_year and msg_year != prior_year and not is_fresh_syllabus_query:
-                    # Restrict to prior year if user literally wrote e.g. 1st sem, or allow explicit X-Y while noting if out of year
+            # Handle clearly out-of-range semester immediately (e.g. "R22 CSE 5-1" or "Sem 10")
+            if invalid_sem_code:
+                return {
+                    "answer": f"**{invalid_sem_code}** isn't a valid B.Tech semester (valid semesters are **1-1** through **4-2**). Please reply with a valid semester code like **3-1**.",
+                    "sources": [],
+                    "navigation_target": "syllabus",
+                    "navigation_url": "/examinations/syllabus",
+                    "confidence": 0.5,
+                    "query_type": "academic",
+                }
+
+            # Build / merge state
+            if is_fresh_syllabus_query and not is_short_selection:
+                state = {
+                    "regulation": msg_reg,
+                    "department": msg_dept,
+                    "year": msg_year,
+                    "sem": msg_sem,
+                }
+            else:
+                state = dict(active_state or {"regulation": None, "department": None, "year": None, "sem": None})
+                prior_year = state.get("year")
+                if msg_reg:
+                    state["regulation"] = msg_reg
+                if msg_dept:
+                    state["department"] = msg_dept
+                # If user had specified a year earlier (e.g. 3rd year) and now supplied a semester
+                if msg_sem:
+                    if prior_year and not msg_year and not year_sem_match and msg_sem in (1, 2):
+                        state["sem"] = (prior_year - 1) * 2 + msg_sem
+                        state["year"] = prior_year
+                    elif prior_year and msg_year and msg_year != prior_year and not is_fresh_syllabus_query:
+                        state["year"] = msg_year
+                        state["sem"] = msg_sem
+                    else:
+                        state["sem"] = msg_sem
+                        state["year"] = msg_year or ((msg_sem + 1) // 2)
+                elif msg_year:
                     state["year"] = msg_year
-                    state["sem"] = msg_sem
-                else:
-                    state["sem"] = msg_sem
-                    state["year"] = msg_year or ((msg_sem + 1) // 2)
-            elif msg_year:
-                state["year"] = msg_year
 
-        reg_key = state.get("regulation")
-        dept_key = state.get("department")
-        year_num = state.get("year")
-        sem_num = state.get("sem")
+            reg_key = state.get("regulation")
+            dept_key = state.get("department")
+            year_num = state.get("year")
+            sem_num = state.get("sem")
 
-        if dept_key == "freshman":
-            dept_key = None
-            state["department"] = None
-            if not year_num:
-                year_num = 1
-                state["year"] = 1
+            if dept_key == "freshman":
+                dept_key = None
+                state["department"] = None
+                if not year_num:
+                    year_num = 1
+                    state["year"] = 1
 
-        avail_programs = self.syllabus_index.get_programs()
+            avail_programs = self.syllabus_index.get_programs()
+            year_ord_words = {1: "first-year", 2: "second-year", 3: "third-year", 4: "fourth-year"}
+            sem_in_yr_words = {1: "first-semester", 2: "second-semester"}
         if dept_key and dept_key not in avail_programs:
             valid_dept_labels = ", ".join(self._SYLLABUS_DEPT_LABELS.get(d, d.upper()) for d in self._SYLLABUS_DEPT_ORDER if d in avail_programs)
             self._syllabus_state.pop(session_id, None)
@@ -3548,8 +3730,6 @@ class CollegeAssistant:
             "year": year_num,
             "sem": sem_num,
         }
-        year_ord_words = {1: "first-year", 2: "second-year", 3: "third-year", 4: "fourth-year"}
-        sem_in_yr_words = {1: "first-semester", 2: "second-semester"}
 
         # Consolidated Single Clarification Prompt when ANY of reg_key / dept_key / sem_num is missing
         if not reg_key or not dept_key or not sem_num:
@@ -3675,7 +3855,9 @@ class CollegeAssistant:
         dept_page_url = f"/departments/syllabus/{dept_key}/{reg_key}" if has_dept_syllabus_page else None
         syllabus_portal_url = "/examinations/syllabus"
 
-        lines = [f"Here's your **{reg_key.upper()} {dept_disp}** {prose_desc} syllabus."]
+        dept_full = self._SYLLABUS_DEPT_FULL_NAMES.get(dept_key, dept_disp)
+        dept_heading_label = f"{dept_full} ({dept_disp})" if dept_full.lower() != dept_disp.lower() else dept_disp
+        lines = [f"Here are the syllabus copies for **{reg_key.upper()} {dept_heading_label}**, {prose_desc}."]
         if complete_pdf:
             lines.append(f"[View {reg_key.upper()} {dept_disp} {sem_code} syllabus]({complete_pdf['url']})")
         elif dept_page_url:
@@ -3705,7 +3887,13 @@ class CollegeAssistant:
             body_blocks.append("\n".join(lines[2:]))
         body_blocks.append(closing_nav)
 
-        # Clear active prompt once syllabus lookup completes cleanly
+        # Save last resolved syllabus for immediate follow-ups ("okay share it") and clear pending prompt
+        self._last_syllabus_context[session_id] = {
+            "regulation": reg_key,
+            "department": dept_key,
+            "year": year_num,
+            "sem": sem_num,
+        }
         self._syllabus_state.pop(session_id, None)
 
         return {
