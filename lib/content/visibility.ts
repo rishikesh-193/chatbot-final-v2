@@ -11,6 +11,7 @@ export type AdminLike = {
   role?: string | null;
   sections?: readonly string[] | null;
   canEditFaculty?: boolean | null;
+  canEditChronicles?: boolean | null;
 } | null | undefined;
 
 export const isOwnerUser = (user: AdminLike): boolean => user?.role === 'owner';
@@ -20,3 +21,6 @@ export const canSeeSection = (user: AdminLike, sectionKey: string): boolean =>
 
 export const canManageFaculty = (user: AdminLike): boolean =>
   isOwnerUser(user) || user?.canEditFaculty === true;
+
+export const canManageChronicles = (user: AdminLike): boolean =>
+  isOwnerUser(user) || user?.canEditChronicles === true || Boolean(user?.sections?.includes('chronicles/overview'));

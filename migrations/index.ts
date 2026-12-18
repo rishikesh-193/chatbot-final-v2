@@ -13,6 +13,7 @@ import * as migration_20261121_research_downloads_seed from './20261121_research
 import * as migration_20261208_csit_it_faculty_profiles from './20261208_csit_it_faculty_profiles';
 import * as migration_20261208_faculty_sheet_sync from './20261208_faculty_sheet_sync';
 import * as migration_20261211_prameela_naga_profile from './20261211_prameela_naga_profile';
+import * as migration_20261217_090000_chronicles_cms from './20261217_090000_chronicles_cms';
 
 export const migrations = [
   {
@@ -89,6 +90,11 @@ export const migrations = [
     up: migration_20261211_prameela_naga_profile.up,
     down: migration_20261211_prameela_naga_profile.down,
     name: '20261211_prameela_naga_profile',
+  },
+  {
+    up: migration_20261217_090000_chronicles_cms.up,
+    down: migration_20261217_090000_chronicles_cms.down,
+    name: '20261217_090000_chronicles_cms',
   },
 ];
 

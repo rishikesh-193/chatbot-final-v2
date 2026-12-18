@@ -1,0 +1,11 @@
+{
+  "name": "mlrit-chronicles-worker",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated replacement Cloudflare Worker prototype for MLRIT Chronicles news discovery, strict 6-category classification, deduplication, and D1 storage.",
+  "scripts": {
+    "test": "node scripts/run-tests.mjs",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit"
+  }
+}

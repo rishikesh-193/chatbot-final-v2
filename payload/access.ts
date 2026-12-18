@@ -1,6 +1,6 @@
 import type { Access, FieldAccess } from 'payload';
 
-import { canManageFaculty, canSeeSection, isOwnerUser, type AdminLike } from '../lib/content/visibility';
+import { canManageChronicles, canManageFaculty, canSeeSection, isOwnerUser, type AdminLike } from '../lib/content/visibility';
 
 /**
  * The admin-account shape these rules read. Payload types `req.user` as
@@ -42,5 +42,14 @@ export const hiddenUnlessSection =
     !canSeeSection(asAdmin(user), sectionKey);
 
 export const hiddenUnlessFaculty = ({ user }: { user: unknown }): boolean => !canManageFaculty(asAdmin(user));
+
+export const canEditChronicles: Access = ({ req: { user } }) => canManageChronicles(asAdmin(user));
+
+export const hiddenUnlessChronicles = ({ user }: { user: unknown }): boolean => !canManageChronicles(asAdmin(user));
+
+export const readChroniclesPublicOrEditor: Access = ({ req: { user } }) =>
+  canManageChronicles(asAdmin(user))
+    ? true
+    : { status: { in: ['published', 'archived'] } };
 
 export const hiddenUnlessOwner = ({ user }: { user: unknown }): boolean => !isOwnerUser(asAdmin(user));
