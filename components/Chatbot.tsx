@@ -5,7 +5,6 @@ import { DEFAULT_BROCHURE } from '@/lib/content/documents-shared';
 import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion, MotionConfig } from 'framer-motion';
 import {
-  MessageSquare,
   X,
   Send,
   User,
@@ -632,15 +631,8 @@ function WelcomeScreen() {
         MLRIT Campus Assistant
       </h3>
 
-      <p className="text-[0.825rem] text-slate-500 leading-relaxed max-w-[260px]">
-        Ask me anything about admissions, academics, placements, campus life or examinations.
-      </p>
-
-      {/* Divider */}
-      <div className="mt-6 w-8 h-px bg-slate-200" />
-
-      <p className="mt-4 text-[0.75rem] text-slate-400 font-medium tracking-wide uppercase">
-        Type your question below to begin
+      <p className="text-[0.9rem] text-slate-600 leading-relaxed">
+        Hi! Ask me about MLR.
       </p>
     </div>
   );
@@ -1247,8 +1239,25 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                   animate={{ rotate: 0, opacity: 1 }}
                   exit={prefersReducedMotion ? undefined : { rotate: -90, opacity: 0 }}
                   transition={{ duration: 0.14 }}
+                  className="w-9 h-9 flex items-center justify-center"
                 >
-                  <MessageSquare className="w-6 h-6" />
+                  {!logoFailed ? (
+                    <img
+                      src="/vectors/mlrit-logo-colorful.svg"
+                      alt="MLRIT"
+                      className="w-full h-full object-contain"
+                      onError={(e) => {
+                        const t = e.currentTarget;
+                        if (t.src.endsWith('/vectors/mlrit-logo-colorful.svg')) {
+                          t.src = '/vectors/mlrit-logo.svg';
+                        } else {
+                          setLogoFailed(true);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <span className="text-[11px] font-extrabold text-white leading-none tracking-tight">MLR</span>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
