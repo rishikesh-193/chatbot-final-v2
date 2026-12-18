@@ -15,11 +15,6 @@ import {
   Minus,
   RefreshCw,
   ChevronDown,
-  Sparkles,
-  GraduationCap,
-  Building2,
-  BookOpen,
-  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -129,12 +124,6 @@ const WELCOME_MESSAGE: Message = {
   timestamp: new Date(),
 };
 
-const SUGGESTED_PROMPTS = [
-  { icon: GraduationCap, text: 'What B.Tech programmes are offered?', label: 'Programmes' },
-  { icon: Building2, text: 'Tell me about fee structure and admissions', label: 'Admissions' },
-  { icon: BookOpen, text: 'How is the placement record at MLRIT?', label: 'Placements' },
-  { icon: Users, text: 'What clubs and activities are available?', label: 'Campus Life' },
-];
 
 const DEPARTMENT_SLUGS = [
   'cse', 'cse-cs', 'cse-ds', 'aiml', 'ece', 'eee', 'it', 'csit',
@@ -617,41 +606,42 @@ function AssistantContextualLinks({ msg, brochureUrl }: { msg: Message; brochure
 
 // ─── Welcome Screen ───────────────────────────────────────────────────────────
 
-function WelcomeScreen({ onSuggest }: { onSuggest: (text: string) => void }) {
+function WelcomeScreen() {
   return (
-    <div className="flex flex-col items-center justify-center h-full px-4 py-6 text-center select-none">
-      {/* Logo mark */}
-      <div className="relative mb-4">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-green-600 to-green-800 flex items-center justify-center shadow-[0_8px_24px_rgba(1,116,31,0.30)]">
-          <Sparkles className="w-7 h-7 text-white/90" />
-        </div>
-        <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-400 border-2 border-white flex items-center justify-center">
-          <div className="w-2 h-2 rounded-full bg-white" />
+    <div className="flex flex-col items-center justify-center h-full px-6 py-8 text-center select-none">
+      {/* MLRIT logo */}
+      <div className="mb-5">
+        <div className="w-16 h-16 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center overflow-hidden p-2">
+          <img
+            src="/vectors/mlrit-logo-colorful.svg"
+            alt="MLRIT"
+            className="w-full h-full object-contain"
+            onError={(e) => {
+              const t = e.currentTarget;
+              if (t.src.endsWith('/vectors/mlrit-logo-colorful.svg')) {
+                t.src = '/vectors/mlrit-logo.svg';
+              } else {
+                t.style.display = 'none';
+              }
+            }}
+          />
         </div>
       </div>
 
-      <h3 className="text-[1.05rem] font-bold text-slate-900 mb-1 tracking-tight">MLRIT Assistant</h3>
-      <p className="text-[0.8rem] text-slate-500 mb-5 max-w-[240px] leading-relaxed">
-        Your official digital guide for everything at Marri Laxman Reddy Institute of Technology
+      <h3 className="text-[1rem] font-bold text-slate-900 mb-2 tracking-tight">
+        MLRIT Campus Assistant
+      </h3>
+
+      <p className="text-[0.825rem] text-slate-500 leading-relaxed max-w-[260px]">
+        Ask me anything about admissions, academics, placements, campus life or examinations.
       </p>
 
-      {/* Suggested prompts grid */}
-      <div className="w-full grid grid-cols-2 gap-2 max-w-[320px]">
-        {SUGGESTED_PROMPTS.map(({ icon: Icon, text, label }) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => onSuggest(text)}
-            className="group flex flex-col items-start gap-1.5 p-3 rounded-xl bg-white border border-slate-200 hover:border-green-400 hover:bg-green-50/60 transition-all duration-150 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 shadow-sm hover:shadow-md"
-          >
-            <div className="w-7 h-7 rounded-lg bg-green-100 group-hover:bg-green-200 flex items-center justify-center transition-colors">
-              <Icon className="w-3.5 h-3.5 text-green-700" />
-            </div>
-            <span className="text-[0.75rem] font-semibold text-slate-700 leading-tight">{label}</span>
-            <span className="text-[0.68rem] text-slate-400 leading-tight line-clamp-2">{text}</span>
-          </button>
-        ))}
-      </div>
+      {/* Divider */}
+      <div className="mt-6 w-8 h-px bg-slate-200" />
+
+      <p className="mt-4 text-[0.75rem] text-slate-400 font-medium tracking-wide uppercase">
+        Type your question below to begin
+      </p>
     </div>
   );
 }
@@ -981,7 +971,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                 style={{ background: '#f8faf8' }}
               >
                 {showWelcomeScreen ? (
-                  <WelcomeScreen onSuggest={(text) => { sendMessage(text); }} />
+                  <WelcomeScreen />
                 ) : (
                   <div className="px-4 py-4 space-y-4">
                     {messages.map((msg, idx) => {
