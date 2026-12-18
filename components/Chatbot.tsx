@@ -15,6 +15,11 @@ import {
   Minus,
   RefreshCw,
   ChevronDown,
+  Sparkles,
+  GraduationCap,
+  Building2,
+  BookOpen,
+  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -93,10 +98,6 @@ type ConnectionStatus = 'idle' | 'connecting' | 'online' | 'offline';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-// In production the chatbot runs on the same server as the site and nginx
-// forwards /chatbot-api/ to it (deploy/nginx/chatbot.conf), so the widget calls
-// the site's own origin: no CORS, no extra public port. A visitor's browser can
-// never reach 127.0.0.1, so that address is only the local-development default.
 const rawChatbotEnvUrl =
   process.env.NEXT_PUBLIC_CHATBOT_URL ||
   process.env.NEXT_PUBLIC_CHATBOT_API_URL ||
@@ -128,296 +129,88 @@ const WELCOME_MESSAGE: Message = {
   timestamp: new Date(),
 };
 
+const SUGGESTED_PROMPTS = [
+  { icon: GraduationCap, text: 'What B.Tech programmes are offered?', label: 'Programmes' },
+  { icon: Building2, text: 'Tell me about fee structure and admissions', label: 'Admissions' },
+  { icon: BookOpen, text: 'How is the placement record at MLRIT?', label: 'Placements' },
+  { icon: Users, text: 'What clubs and activities are available?', label: 'Campus Life' },
+];
+
 const DEPARTMENT_SLUGS = [
-  'cse',
-  'cse-cs',
-  'cse-ds',
-  'aiml',
-  'ece',
-  'eee',
-  'it',
-  'csit',
-  'mechanical',
-  'aeronautical',
-  'mba',
-  'hs',
+  'cse', 'cse-cs', 'cse-ds', 'aiml', 'ece', 'eee', 'it', 'csit',
+  'mechanical', 'aeronautical', 'mba', 'hs',
 ];
 
 const PAGE_LINK_PHRASES: Record<string, { label: string; sentence: (l: string) => string }> = {
-  admissions: {
-    label: 'Admissions page',
-    sentence: (l) => `You can visit the ${l} for complete admission details.`,
-  },
-  placements: {
-    label: 'Placements page',
-    sentence: (l) => `Explore the ${l} for placement records and recruiters.`,
-  },
-  academics: {
-    label: 'Academics page',
-    sentence: (l) => `See the ${l} for curriculum and program details.`,
-  },
-  examinations: {
-    label: 'Examinations page',
-    sentence: (l) => `Visit the ${l} for exam schedules, regulations and circulars.`,
-  },
-  contact: {
-    label: 'Contact page',
-    sentence: (l) => `You can reach the institute via the ${l}.`,
-  },
-  research: {
-    label: 'Research page',
-    sentence: (l) => `Explore the ${l} for ongoing projects, labs and publications.`,
-  },
-  chronicles: {
-    label: 'Chronicles page',
-    sentence: (l) => `Read campus news and updates on the ${l}.`,
-  },
-  faculty: {
-    label: 'Faculty directory',
-    sentence: (l) => `Browse profiles on the ${l}.`,
-  },
-  departments: {
-    label: 'Departments page',
-    sentence: (l) => `Explore all branches on the ${l}.`,
-  },
-  clubs: {
-    label: 'Clubs page',
-    sentence: (l) => `Discover student societies on the ${l}.`,
-  },
-  hostel: {
-    label: 'Hostels page',
-    sentence: (l) => `Read more about accommodation on the ${l}.`,
-  },
-  transport: {
-    label: 'Transport page',
-    sentence: (l) => `Check bus routes and details on the ${l}.`,
-  },
-  library: {
-    label: 'Library page',
-    sentence: (l) => `Visit the ${l} for resources and timings.`,
-  },
-  'student-life': {
-    label: 'Campus Facilities page',
-    sentence: (l) => `Explore student amenities on the ${l}.`,
-  },
-  policies: {
-    label: 'Admissions Policies page',
-    sentence: (l) => `Read official guidelines on the ${l}.`,
-  },
-  'mandatory-disclosures': {
-    label: 'Mandatory Disclosures page',
-    sentence: (l) => `View statutory disclosures on the ${l}.`,
-  },
-  'citizen-charter': {
-    label: 'Examination Citizen Charter',
-    sentence: (l) => `Check examination services on the ${l}.`,
-  },
-  committees: {
-    label: 'Internal Governance & Committees page',
-    sentence: (l) => `Explore institutional governance on the ${l}.`,
-  },
-  'anti-ragging': {
-    label: 'Anti-Ragging Committee Circular',
-    sentence: (l) => `View the official ${l}.`,
-  },
-  'sc-st': {
-    label: 'SC-ST Committee Circular',
-    sentence: (l) => `View the official ${l}.`,
-  },
-  icc: {
-    label: 'Internal Complaints Committee (ICC) document',
-    sentence: (l) => `View the official ${l}.`,
-  },
-  'women-cell': {
-    label: 'Women Empowerment Cell Circular',
-    sentence: (l) => `View the official ${l}.`,
-  },
-  'student-counsellor': {
-    label: 'Student Counsellor Committee Circular',
-    sentence: (l) => `View the official ${l}.`,
-  },
-  iic: {
-    label: 'Institution Industry Cell Circular',
-    sentence: (l) => `View the official ${l}.`,
-  },
-  rti: {
-    label: 'RTI Committee Circular',
-    sentence: (l) => `View the official ${l}.`,
-  },
-  grievance: {
-    label: 'MLRIT Grievance Portal',
-    sentence: (l) => `Submit or track grievances via the ${l}.`,
-  },
-  instagram: {
-    label: 'official Instagram page',
-    sentence: (l) => `Follow MLRIT on its ${l}.`,
-  },
-  linkedin: {
-    label: 'official LinkedIn page',
-    sentence: (l) => `Connect with MLRIT on its ${l}.`,
-  },
-  facebook: {
-    label: 'official Facebook page',
-    sentence: (l) => `Follow MLRIT on its ${l}.`,
-  },
-  youtube: {
-    label: 'official YouTube channel',
-    sentence: (l) => `Subscribe to MLRIT on its ${l}.`,
-  },
-  twitter: {
-    label: 'official X (Twitter) page',
-    sentence: (l) => `Follow MLRIT on its ${l}.`,
-  },
-  x: {
-    label: 'official X.com page',
-    sentence: (l) => `Follow MLRIT on its ${l}.`,
-  },
-  brochure: {
-    label: 'MLRIT Official Brochure PDF',
-    sentence: (l) => `Download the ${l}.`,
-  },
-  campushub: {
-    label: 'CampusHub Portal',
-    sentence: (l) => `Access student services on the ${l}.`,
-  },
-  lms: {
-    label: 'LMS Portal',
-    sentence: (l) => `Log in to the ${l}.`,
-  },
-  'exam-portal': {
-    label: 'Exam Portal',
-    sentence: (l) => `Check examination updates on the ${l}.`,
-  },
-  obe: {
-    label: 'OBE Portal',
-    sentence: (l) => `Access Outcome-Based Education resources on the ${l}.`,
-  },
-  'naac-ssr': {
-    label: 'NAAC SSR Portal',
-    sentence: (l) => `View accreditation records on the ${l}.`,
-  },
-  about: {
-    label: 'About MLRIT page',
-    sentence: (l) => `Learn more on the ${l}.`,
-  },
-  legacy: {
-    label: 'MLRIT Legacy page',
-    sentence: (l) => `Read our founding story on the ${l}.`,
-  },
-  'internal-governance': {
-    label: 'Internal Governance page',
-    sentence: (l) => `View statutory bodies on the ${l}.`,
-  },
-  governance: {
-    label: 'Internal Governance page',
-    sentence: (l) => `View statutory bodies on the ${l}.`,
-  },
-  rankings: {
-    label: 'Rankings & Awards page',
-    sentence: (l) => `View institutional recognitions on the ${l}.`,
-  },
-  facilities: {
-    label: 'Campus Facilities page',
-    sentence: (l) => `Explore amenities on the ${l}.`,
-  },
-  iqac: {
-    label: 'IQAC page',
-    sentence: (l) => `See quality assurance details on the ${l}.`,
-  },
-  naac: {
-    label: 'NAAC Accreditation page',
-    sentence: (l) => `View accreditation records on the ${l}.`,
-  },
-  nba: {
-    label: 'NBA Accreditation page',
-    sentence: (l) => `View program accreditation on the ${l}.`,
-  },
-  nirf: {
-    label: 'NIRF Rankings page',
-    sentence: (l) => `Check ranking details on the ${l}.`,
-  },
-  fees: {
-    label: 'Fee Structure page',
-    sentence: (l) => `Visit the ${l} for official fee details.`,
-  },
-  eligibility: {
-    label: 'Admissions Eligibility page',
-    sentence: (l) => `Check qualifying requirements on the ${l}.`,
-  },
-  'b-category': {
-    label: 'B-Category Admissions page',
-    sentence: (l) => `See management quota details on the ${l}.`,
-  },
-  counselling: {
-    label: 'Counselling page',
-    sentence: (l) => `View seat allotment steps on the ${l}.`,
-  },
-  'how-to-apply': {
-    label: 'How to Apply page',
-    sentence: (l) => `Follow admission instructions on the ${l}.`,
-  },
-  'placement-statistics': {
-    label: 'Placement Statistics page',
-    sentence: (l) => `Explore batch-wise placement numbers on the ${l}.`,
-  },
-  recruiters: {
-    label: 'Recruiters page',
-    sentence: (l) => `See visiting companies on the ${l}.`,
-  },
-  certifications: {
-    label: 'Global Certifications page',
-    sentence: (l) => `Explore industry academies on the ${l}.`,
-  },
-  mous: {
-    label: 'MoUs & Partnerships page',
-    sentence: (l) => `View corporate collaborations on the ${l}.`,
-  },
-  timetable: {
-    label: 'Examinations Timetable page',
-    sentence: (l) => `Check exam schedules on the ${l}.`,
-  },
-  syllabus: {
-    label: 'Syllabus page',
-    sentence: (l) => `Browse curriculum documents on the ${l}.`,
-  },
-  regulations: {
-    label: 'Academic Regulations page',
-    sentence: (l) => `Read academic guidelines on the ${l}.`,
-  },
-  results: {
-    label: 'Exam Fee & Results page',
-    sentence: (l) => `Check examination notices on the ${l}.`,
-  },
-  ug: {
-    label: 'Undergraduate Departments page',
-    sentence: (l) => `Explore B.Tech programmes on the ${l}.`,
-  },
-  pg: {
-    label: 'Postgraduate Programmes page',
-    sentence: (l) => `Explore M.Tech and MBA programmes on the ${l}.`,
-  },
-  scholarships: {
-    label: 'Scholarships page',
-    sentence: (l) => `Check eligibility and schemes on the ${l}.`,
-  },
-  sports: {
-    label: 'Sports Facilities page',
-    sentence: (l) => `Explore athletic facilities on the ${l}.`,
-  },
-  events: {
-    label: 'Campus Events page',
-    sentence: (l) => `See fests and activities on the ${l}.`,
-  },
-  publications: {
-    label: 'Research Publications page',
-    sentence: (l) => `Browse faculty publications on the ${l}.`,
-  },
+  admissions: { label: 'Admissions page', sentence: (l) => `You can visit the ${l} for complete admission details.` },
+  placements: { label: 'Placements page', sentence: (l) => `Explore the ${l} for placement records and recruiters.` },
+  academics: { label: 'Academics page', sentence: (l) => `See the ${l} for curriculum and program details.` },
+  examinations: { label: 'Examinations page', sentence: (l) => `Visit the ${l} for exam schedules, regulations and circulars.` },
+  contact: { label: 'Contact page', sentence: (l) => `You can reach the institute via the ${l}.` },
+  research: { label: 'Research page', sentence: (l) => `Explore the ${l} for ongoing projects, labs and publications.` },
+  chronicles: { label: 'Chronicles page', sentence: (l) => `Read campus news and updates on the ${l}.` },
+  faculty: { label: 'Faculty directory', sentence: (l) => `Browse profiles on the ${l}.` },
+  departments: { label: 'Departments page', sentence: (l) => `Explore all branches on the ${l}.` },
+  clubs: { label: 'Clubs page', sentence: (l) => `Discover student societies on the ${l}.` },
+  hostel: { label: 'Hostels page', sentence: (l) => `Read more about accommodation on the ${l}.` },
+  transport: { label: 'Transport page', sentence: (l) => `Check bus routes and details on the ${l}.` },
+  library: { label: 'Library page', sentence: (l) => `Visit the ${l} for resources and timings.` },
+  'student-life': { label: 'Campus Facilities page', sentence: (l) => `Explore student amenities on the ${l}.` },
+  policies: { label: 'Admissions Policies page', sentence: (l) => `Read official guidelines on the ${l}.` },
+  'mandatory-disclosures': { label: 'Mandatory Disclosures page', sentence: (l) => `View statutory disclosures on the ${l}.` },
+  'citizen-charter': { label: 'Examination Citizen Charter', sentence: (l) => `Check examination services on the ${l}.` },
+  committees: { label: 'Internal Governance & Committees page', sentence: (l) => `Explore institutional governance on the ${l}.` },
+  'anti-ragging': { label: 'Anti-Ragging Committee Circular', sentence: (l) => `View the official ${l}.` },
+  'sc-st': { label: 'SC-ST Committee Circular', sentence: (l) => `View the official ${l}.` },
+  icc: { label: 'Internal Complaints Committee (ICC) document', sentence: (l) => `View the official ${l}.` },
+  'women-cell': { label: 'Women Empowerment Cell Circular', sentence: (l) => `View the official ${l}.` },
+  'student-counsellor': { label: 'Student Counsellor Committee Circular', sentence: (l) => `View the official ${l}.` },
+  iic: { label: 'Institution Industry Cell Circular', sentence: (l) => `View the official ${l}.` },
+  rti: { label: 'RTI Committee Circular', sentence: (l) => `View the official ${l}.` },
+  grievance: { label: 'MLRIT Grievance Portal', sentence: (l) => `Submit or track grievances via the ${l}.` },
+  instagram: { label: 'official Instagram page', sentence: (l) => `Follow MLRIT on its ${l}.` },
+  linkedin: { label: 'official LinkedIn page', sentence: (l) => `Connect with MLRIT on its ${l}.` },
+  facebook: { label: 'official Facebook page', sentence: (l) => `Follow MLRIT on its ${l}.` },
+  youtube: { label: 'official YouTube channel', sentence: (l) => `Subscribe to MLRIT on its ${l}.` },
+  twitter: { label: 'official X (Twitter) page', sentence: (l) => `Follow MLRIT on its ${l}.` },
+  x: { label: 'official X.com page', sentence: (l) => `Follow MLRIT on its ${l}.` },
+  brochure: { label: 'MLRIT Official Brochure PDF', sentence: (l) => `Download the ${l}.` },
+  campushub: { label: 'CampusHub Portal', sentence: (l) => `Access student services on the ${l}.` },
+  lms: { label: 'LMS Portal', sentence: (l) => `Log in to the ${l}.` },
+  'exam-portal': { label: 'Exam Portal', sentence: (l) => `Check examination updates on the ${l}.` },
+  obe: { label: 'OBE Portal', sentence: (l) => `Access Outcome-Based Education resources on the ${l}.` },
+  'naac-ssr': { label: 'NAAC SSR Portal', sentence: (l) => `View accreditation records on the ${l}.` },
+  about: { label: 'About MLRIT page', sentence: (l) => `Learn more on the ${l}.` },
+  legacy: { label: 'MLRIT Legacy page', sentence: (l) => `Read our founding story on the ${l}.` },
+  'internal-governance': { label: 'Internal Governance page', sentence: (l) => `View statutory bodies on the ${l}.` },
+  governance: { label: 'Internal Governance page', sentence: (l) => `View statutory bodies on the ${l}.` },
+  rankings: { label: 'Rankings & Awards page', sentence: (l) => `View institutional recognitions on the ${l}.` },
+  facilities: { label: 'Campus Facilities page', sentence: (l) => `Explore amenities on the ${l}.` },
+  iqac: { label: 'IQAC page', sentence: (l) => `See quality assurance details on the ${l}.` },
+  naac: { label: 'NAAC Accreditation page', sentence: (l) => `View accreditation records on the ${l}.` },
+  nba: { label: 'NBA Accreditation page', sentence: (l) => `View program accreditation on the ${l}.` },
+  nirf: { label: 'NIRF Rankings page', sentence: (l) => `Check ranking details on the ${l}.` },
+  fees: { label: 'Fee Structure page', sentence: (l) => `Visit the ${l} for official fee details.` },
+  eligibility: { label: 'Admissions Eligibility page', sentence: (l) => `Check qualifying requirements on the ${l}.` },
+  'b-category': { label: 'B-Category Admissions page', sentence: (l) => `See management quota details on the ${l}.` },
+  counselling: { label: 'Counselling page', sentence: (l) => `View seat allotment steps on the ${l}.` },
+  'how-to-apply': { label: 'How to Apply page', sentence: (l) => `Follow admission instructions on the ${l}.` },
+  'placement-statistics': { label: 'Placement Statistics page', sentence: (l) => `Explore batch-wise placement numbers on the ${l}.` },
+  recruiters: { label: 'Recruiters page', sentence: (l) => `See visiting companies on the ${l}.` },
+  certifications: { label: 'Global Certifications page', sentence: (l) => `Explore industry academies on the ${l}.` },
+  mous: { label: 'MoUs & Partnerships page', sentence: (l) => `View corporate collaborations on the ${l}.` },
+  timetable: { label: 'Examinations Timetable page', sentence: (l) => `Check exam schedules on the ${l}.` },
+  syllabus: { label: 'Syllabus page', sentence: (l) => `Browse curriculum documents on the ${l}.` },
+  regulations: { label: 'Academic Regulations page', sentence: (l) => `Read academic guidelines on the ${l}.` },
+  results: { label: 'Exam Fee & Results page', sentence: (l) => `Check examination notices on the ${l}.` },
+  ug: { label: 'Undergraduate Departments page', sentence: (l) => `Explore B.Tech programmes on the ${l}.` },
+  pg: { label: 'Postgraduate Programmes page', sentence: (l) => `Explore M.Tech and MBA programmes on the ${l}.` },
+  scholarships: { label: 'Scholarships page', sentence: (l) => `Check eligibility and schemes on the ${l}.` },
+  sports: { label: 'Sports Facilities page', sentence: (l) => `Explore athletic facilities on the ${l}.` },
+  events: { label: 'Campus Events page', sentence: (l) => `See fests and activities on the ${l}.` },
+  publications: { label: 'Research Publications page', sentence: (l) => `Browse faculty publications on the ${l}.` },
 };
 
-// Downloadable/static assets (PDFs, etc.) and off-site URLs must do a normal
-// browser navigation; everything else is an internal page route and should use
-// Next's client-side router so the chatbot (mounted once in the root layout)
-// never unmounts/resets on navigation.
 function isExternalOrAsset(href: string): boolean {
   if (/^https?:\/\//.test(href)) return true;
   const path = href.split('#')[0].split('?')[0];
@@ -428,19 +221,9 @@ export function isSafeUrl(href: string): boolean {
   if (!href || typeof href !== 'string') return false;
   const trimmed = href.trim();
   if (!trimmed) return false;
-
-  // Reject control characters and dangerous pseudo-protocols
   if (/[\x00-\x1f\x7f]/.test(trimmed)) return false;
-  if (/^(javascript|data|vbscript|file|blob|about|chrome|intent):/i.test(trimmed)) {
-    return false;
-  }
-
-  // Reject protocol-relative external URLs (e.g. "//evil.com")
-  if (trimmed.startsWith('//')) {
-    return false;
-  }
-
-  // Approved relative internal routes
+  if (/^(javascript|data|vbscript|file|blob|about|chrome|intent):/i.test(trimmed)) return false;
+  if (trimmed.startsWith('//')) return false;
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     if (/[\s\\]/.test(trimmed)) return false;
     return true;
@@ -448,8 +231,6 @@ export function isSafeUrl(href: string): boolean {
   if (trimmed.startsWith('#') || trimmed.startsWith('?')) {
     return !/[\s]/.test(trimmed);
   }
-
-  // Absolute URLs: Allow strictly http: and https: protocols with valid hostname
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
@@ -461,30 +242,12 @@ export function isSafeUrl(href: string): boolean {
   }
 }
 
-function SmartLink({
-  href,
-  className,
-  children,
-}: {
-  href: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  if (!isSafeUrl(href)) {
-    return <span className={className}>{children}</span>;
-  }
+function SmartLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
+  if (!isSafeUrl(href)) return <span className={className}>{children}</span>;
   if (isExternalOrAsset(href)) {
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
-        {children}
-      </a>
-    );
+    return <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{children}</a>;
   }
-  return (
-    <Link href={href} className={className}>
-      {children}
-    </Link>
-  );
+  return <Link href={href} className={className}>{children}</Link>;
 }
 
 const TITLE_CASE_ACRONYMS = new Set(['naac', 'nirf', 'iqac', 'nba', 'mlrit', 'ug', 'pg', 'cse', 'ece', 'eee', 'aiml', 'mba']);
@@ -499,11 +262,8 @@ function toTitleCase(target: string): string {
 function getInlineDestinationDescription(msg: Message): { label: string; href: string; prefix?: string } | null {
   const url = msg.navigation_url?.trim();
   if (!url || !isSafeUrl(url)) return null;
-
   const target = msg.navigation_target?.toLowerCase() ?? '';
-  // Skip if content already links directly to this destination URL
   if (msg.content.includes(`(${url})`)) return null;
-
   if (url.includes('#all-faculty')) {
     return { label: `${toTitleCase(target)} faculty directory`, href: url, prefix: 'You can browse the ' };
   }
@@ -515,14 +275,8 @@ function getInlineDestinationDescription(msg: Message): { label: string; href: s
     return { label: `${toTitleCase(target)} department page`, href: url, prefix: 'Explore the ' };
   }
   const preset = PAGE_LINK_PHRASES[target];
-  if (preset) {
-    return { label: preset.label, href: url, prefix: 'For more details, visit the ' };
-  }
-  return {
-    label: target ? `${toTitleCase(target)} page` : 'official page',
-    href: url,
-    prefix: 'You can visit the ',
-  };
+  if (preset) return { label: preset.label, href: url, prefix: 'For more details, visit the ' };
+  return { label: target ? `${toTitleCase(target)} page` : 'official page', href: url, prefix: 'You can visit the ' };
 }
 
 // ─── Text Formatting & Inline Hyperlinks ──────────────────────────────────────
@@ -545,21 +299,17 @@ function escapeRegExp(s: string): string {
 }
 
 function buildEntityRegex(entities: EntityLink[]): RegExp {
-  const labels = [...entities]
-    .sort((a, b) => b.label.length - a.label.length)
-    .map((e) => escapeRegExp(e.label));
+  const labels = [...entities].sort((a, b) => b.label.length - a.label.length).map((e) => escapeRegExp(e.label));
   return new RegExp(`(?<![\\w-])(?:${labels.join('|')})(?![\\w-])`, 'g');
 }
 
 function highlightText(text: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
   if (!text) return text;
-
   const hasEntities = !!entities && entities.length > 0;
   const regex = hasEntities
     ? new RegExp(`${buildEntityRegex(entities!).source}|${KEY_INFO_REGEX.source}`, 'g')
     : new RegExp(KEY_INFO_REGEX.source, 'g');
   const entityMap = hasEntities ? new Map(entities!.map((e) => [e.label, e.url])) : null;
-
   const nodes: React.ReactNode[] = [];
   let lastIdx = 0;
   let idx = 0;
@@ -572,13 +322,9 @@ function highlightText(text: string, keyPrefix: string, entities?: EntityLink[])
     const href = entityMap?.get(matched);
     nodes.push(
       href ? (
-        <SmartLink key={`${keyPrefix}-h${idx}`} href={href} className={LINK_TEXT_CLASSNAME}>
-          {matched}
-        </SmartLink>
+        <SmartLink key={`${keyPrefix}-h${idx}`} href={href} className={LINK_TEXT_CLASSNAME}>{matched}</SmartLink>
       ) : (
-        <strong key={`${keyPrefix}-h${idx}`} className="font-semibold text-green-800">
-          {matched}
-        </strong>
+        <strong key={`${keyPrefix}-h${idx}`} className="font-semibold text-green-800">{matched}</strong>
       )
     );
     lastIdx = start + matched.length;
@@ -600,7 +346,6 @@ function stripBoldMarkers(text: string): string {
 }
 
 function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLink[]): React.ReactNode {
-  // Parse any inline markdown links inside bold text first (e.g. **[Dr P. Subhashini](/faculty/...)**)
   const linkTokenRe = /\[([^\]]+)\]\(([^)]+)\)/g;
   const linkMatches = [...inner.matchAll(linkTokenRe)];
   if (linkMatches.length > 0) {
@@ -609,29 +354,17 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
     linkMatches.forEach((m, idx) => {
       const start = m.index ?? 0;
       if (start > cursor) {
-        out.push(
-          <strong key={`${keyPrefix}-bm-t${idx}`} className="font-semibold text-slate-900">
-            {inner.slice(cursor, start)}
-          </strong>
-        );
+        out.push(<strong key={`${keyPrefix}-bm-t${idx}`} className="font-semibold text-slate-900">{inner.slice(cursor, start)}</strong>);
       }
       out.push(
-        <SmartLink
-          key={`${keyPrefix}-bm-l${idx}`}
-          href={m[2]}
-          className={LINK_TEXT_CLASSNAME}
-        >
+        <SmartLink key={`${keyPrefix}-bm-l${idx}`} href={m[2]} className={LINK_TEXT_CLASSNAME}>
           {stripBoldMarkers(m[1])}
         </SmartLink>
       );
       cursor = start + m[0].length;
     });
     if (cursor < inner.length) {
-      out.push(
-        <strong key={`${keyPrefix}-bm-tail`} className="font-semibold text-slate-900">
-          {inner.slice(cursor)}
-        </strong>
-      );
+      out.push(<strong key={`${keyPrefix}-bm-tail`} className="font-semibold text-slate-900">{inner.slice(cursor)}</strong>);
     }
     return <>{out}</>;
   }
@@ -641,11 +374,7 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
 
   const exact = entities.find((e) => e.label === inner);
   if (exact) {
-    return (
-      <SmartLink href={exact.url} className={LINK_TEXT_CLASSNAME}>
-        {inner}
-      </SmartLink>
-    );
+    return <SmartLink href={exact.url} className={LINK_TEXT_CLASSNAME}>{inner}</SmartLink>;
   }
 
   const regex = buildEntityRegex(entities);
@@ -657,22 +386,14 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
     const start = m.index ?? 0;
     const matched = m[0];
     if (start > lastIdx) {
-      nodes.push(
-        <strong key={`${keyPrefix}-bs-t${idx}`} className="font-semibold text-slate-900">
-          {inner.slice(lastIdx, start)}
-        </strong>
-      );
+      nodes.push(<strong key={`${keyPrefix}-bs-t${idx}`} className="font-semibold text-slate-900">{inner.slice(lastIdx, start)}</strong>);
     }
     const url = entityMap.get(matched);
     nodes.push(
       url ? (
-        <SmartLink key={`${keyPrefix}-bs-l${idx}`} href={url} className={LINK_TEXT_CLASSNAME}>
-          {matched}
-        </SmartLink>
+        <SmartLink key={`${keyPrefix}-bs-l${idx}`} href={url} className={LINK_TEXT_CLASSNAME}>{matched}</SmartLink>
       ) : (
-        <strong key={`${keyPrefix}-bs-s${idx}`} className="font-semibold text-slate-900">
-          {matched}
-        </strong>
+        <strong key={`${keyPrefix}-bs-s${idx}`} className="font-semibold text-slate-900">{matched}</strong>
       )
     );
     lastIdx = start + matched.length;
@@ -680,11 +401,7 @@ function renderBoldSegment(inner: string, keyPrefix: string, entities?: EntityLi
   }
   if (idx === 0) return boldFallback;
   if (lastIdx < inner.length) {
-    nodes.push(
-      <strong key={`${keyPrefix}-bs-t${idx}`} className="font-semibold text-slate-900">
-        {inner.slice(lastIdx)}
-      </strong>
-    );
+    nodes.push(<strong key={`${keyPrefix}-bs-t${idx}`} className="font-semibold text-slate-900">{inner.slice(lastIdx)}</strong>);
   }
   return <>{nodes}</>;
 }
@@ -695,24 +412,15 @@ function parseInline(text: string, keyPrefix: string, entities?: EntityLink[]): 
     const boldLinkMatch = part.match(/^\*\*\[([^\]]+)\]\(([^)]+)\)\*\*$/);
     if (boldLinkMatch) {
       return (
-        <SmartLink
-          key={`${keyPrefix}-bl${i}`}
-          href={boldLinkMatch[2]}
-          className={LINK_TEXT_CLASSNAME}
-        >
+        <SmartLink key={`${keyPrefix}-bl${i}`} href={boldLinkMatch[2]} className={LINK_TEXT_CLASSNAME}>
           {stripBoldMarkers(boldLinkMatch[1])}
         </SmartLink>
       );
     }
     const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (linkMatch) {
-      const hasBoldLabel = linkMatch[1].includes('**');
       return (
-        <SmartLink
-          key={`${keyPrefix}-l${i}`}
-          href={linkMatch[2]}
-          className={LINK_TEXT_CLASSNAME}
-        >
+        <SmartLink key={`${keyPrefix}-l${i}`} href={linkMatch[2]} className={LINK_TEXT_CLASSNAME}>
           {stripBoldMarkers(linkMatch[1])}
         </SmartLink>
       );
@@ -750,10 +458,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
   const flushNumbered = () => {
     if (numberedBuffer.length > 0) {
       elements.push(
-        <ol
-          key={`ol-${elements.length}`}
-          className="my-2 space-y-1.5 pl-5 list-decimal marker:text-green-700 marker:font-semibold"
-        >
+        <ol key={`ol-${elements.length}`} className="my-2 space-y-1.5 pl-5 list-decimal marker:text-green-700 marker:font-semibold">
           {numberedBuffer}
         </ol>
       );
@@ -761,14 +466,10 @@ function formatContent(content: string, entities?: EntityLink[]) {
     }
   };
 
-  const flushAll = () => {
-    flushBullets();
-    flushNumbered();
-  };
+  const flushAll = () => { flushBullets(); flushNumbered(); };
 
   lines.forEach((line, lineIdx) => {
     const trimmed = line.trim();
-
     const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ');
     const numberedMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
     const headingMatch = trimmed.match(/^\*\*(.+?)\*\*:?$/) || trimmed.match(/^#{1,6}\s+(.+?)\s*#*$/);
@@ -776,10 +477,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
     if (headingMatch) {
       flushAll();
       elements.push(
-        <p
-          key={lineIdx}
-          className="text-[0.88rem] font-semibold text-green-900 mt-3 mb-1 first:mt-0 tracking-tight"
-        >
+        <p key={lineIdx} className="text-[0.88rem] font-semibold text-green-900 mt-3 mb-1 first:mt-0 tracking-tight">
           {parseInline(headingMatch[1], `${lineIdx}-hd`, entities)}
         </p>
       );
@@ -791,7 +489,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
       const cleanLine = trimmed.replace(/^[-*•]\s+/, '');
       bulletBuffer.push(
         <li key={lineIdx} className="flex items-start gap-2.5 text-[0.855rem] leading-[1.6] text-slate-700">
-          <span className="mt-[9px] w-1.5 h-1.5 rounded-full bg-green-600/75 flex-shrink-0" aria-hidden="true" />
+          <span className="mt-[9px] w-1.5 h-1.5 rounded-full bg-green-500/80 flex-shrink-0" aria-hidden="true" />
           <span className="min-w-0 [overflow-wrap:anywhere]">{parseInline(cleanLine, `${lineIdx}`, entities)}</span>
         </li>
       );
@@ -813,7 +511,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
       elements.push(<div key={lineIdx} className="h-1.5" />);
     } else {
       elements.push(
-        <p key={lineIdx} className="text-[0.855rem] leading-[1.62] text-slate-800 mb-1.5 last:mb-0 [overflow-wrap:anywhere]">
+        <p key={lineIdx} className="text-[0.855rem] leading-[1.65] text-slate-700 mb-1.5 last:mb-0 [overflow-wrap:anywhere]">
           {parseInline(line, `${lineIdx}`, entities)}
         </p>
       );
@@ -824,15 +522,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
   return elements;
 }
 
-// Renders natural prose hyperlinks inside borderless assistant responses instead
-// of bulky CTA button bars or pill cards.
-function AssistantContextualLinks({
-  msg,
-  brochureUrl,
-}: {
-  msg: Message;
-  brochureUrl: string;
-}) {
+function AssistantContextualLinks({ msg, brochureUrl }: { msg: Message; brochureUrl: string }) {
   if (msg.role !== 'assistant' || msg.isError) return null;
 
   const links: React.ReactNode[] = [];
@@ -846,7 +536,6 @@ function AssistantContextualLinks({
     msg.entities.forEach((e) => existingUrls.add(e.url));
   }
 
-  // 1. Syllabus PDF links when resolved via syllabus_ui
   if (msg.syllabus_ui?.step === 'result') {
     const completePdf = msg.syllabus_ui.complete_pdf;
     if (completePdf && isSafeUrl(completePdf.url) && !existingUrls.has(completePdf.url)) {
@@ -854,45 +543,31 @@ function AssistantContextualLinks({
       const dept = msg.syllabus_ui.selected?.department?.toUpperCase() ?? '';
       const semNum = msg.syllabus_ui.selected?.sem;
       const semCode = semNum ? `${Math.ceil(semNum / 2)}-${semNum % 2 === 1 ? 1 : 2}` : '';
-      const descriptiveLabel =
-        reg && dept && semCode
-          ? `View ${reg} ${dept} ${semCode} syllabus`
-          : completePdf.label || 'View syllabus PDF';
+      const descriptiveLabel = reg && dept && semCode ? `View ${reg} ${dept} ${semCode} syllabus` : completePdf.label || 'View syllabus PDF';
       links.push(
-        <p key="syl-pdf" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
-          <SmartLink href={completePdf.url} className={LINK_TEXT_CLASSNAME}>
-            {descriptiveLabel}
-          </SmartLink>
-          {msg.syllabus_ui.syllabus_page_url &&
-            isSafeUrl(msg.syllabus_ui.syllabus_page_url) &&
-            !existingUrls.has(msg.syllabus_ui.syllabus_page_url) && (
-              <>
-                {' '}or browse more on the{' '}
-                <SmartLink href={msg.syllabus_ui.syllabus_page_url} className={LINK_TEXT_CLASSNAME}>
-                  Syllabus Portal
-                </SmartLink>
-                .
-              </>
-            )}
+        <p key="syl-pdf" className="text-[0.84rem] leading-[1.6] text-slate-600 mt-2">
+          <SmartLink href={completePdf.url} className={LINK_TEXT_CLASSNAME}>{descriptiveLabel}</SmartLink>
+          {msg.syllabus_ui.syllabus_page_url && isSafeUrl(msg.syllabus_ui.syllabus_page_url) && !existingUrls.has(msg.syllabus_ui.syllabus_page_url) && (
+            <> or browse more on the{' '}
+              <SmartLink href={msg.syllabus_ui.syllabus_page_url} className={LINK_TEXT_CLASSNAME}>Syllabus Portal</SmartLink>.
+            </>
+          )}
         </p>
       );
       return <>{links}</>;
     }
   }
 
-  // 2. Club links when resolved via clubs_ui
   if (msg.clubs_ui?.join_url && isSafeUrl(msg.clubs_ui.join_url) && !existingUrls.has(msg.clubs_ui.join_url)) {
     links.push(
-      <p key="club-join" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
+      <p key="club-join" className="text-[0.84rem] leading-[1.6] text-slate-600 mt-2">
         <SmartLink href={msg.clubs_ui.join_url} className={LINK_TEXT_CLASSNAME}>
           {msg.clubs_ui.club_name ? `Join ${msg.clubs_ui.club_name}` : 'Join this club'}
-        </SmartLink>
-        .
+        </SmartLink>.
       </p>
     );
   }
 
-  // 3. Primary verified navigation target rendered cleanly as prose link
   const primary = getInlineDestinationDescription(msg);
   if (primary && !existingUrls.has(primary.href)) {
     const targetLower = msg.navigation_target?.toLowerCase();
@@ -903,9 +578,7 @@ function AssistantContextualLinks({
         extraLinks.push(
           <React.Fragment key="adm-brochure">
             {', download the '}
-            <SmartLink href={brochureUrl} className={LINK_TEXT_CLASSNAME}>
-              admission brochure
-            </SmartLink>
+            <SmartLink href={brochureUrl} className={LINK_TEXT_CLASSNAME}>admission brochure</SmartLink>
           </React.Fragment>
         );
       }
@@ -913,35 +586,26 @@ function AssistantContextualLinks({
         extraLinks.push(
           <React.Fragment key="adm-support">
             {', or '}
-            <SmartLink href="/admissions/support" className={LINK_TEXT_CLASSNAME}>
-              contact the admissions team
-            </SmartLink>
+            <SmartLink href="/admissions/support" className={LINK_TEXT_CLASSNAME}>contact the admissions team</SmartLink>
           </React.Fragment>
         );
       }
     } else if (targetLower === 'location') {
       links.push(
-        <p key="loc-links" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
+        <p key="loc-links" className="text-[0.84rem] leading-[1.6] text-slate-600 mt-2">
           You can view the campus on{' '}
-          <SmartLink href="https://maps.app.goo.gl/UJSbCCDzhnMJ82Vd8" className={LINK_TEXT_CLASSNAME}>
-            Google Maps
-          </SmartLink>
+          <SmartLink href="https://maps.app.goo.gl/UJSbCCDzhnMJ82Vd8" className={LINK_TEXT_CLASSNAME}>Google Maps</SmartLink>
           {' or visit the '}
-          <SmartLink href="/contact" className={LINK_TEXT_CLASSNAME}>
-            Contact page
-          </SmartLink>
-          .
+          <SmartLink href="/contact" className={LINK_TEXT_CLASSNAME}>Contact page</SmartLink>.
         </p>
       );
       return <>{links}</>;
     }
 
     links.push(
-      <p key="primary-link" className="text-[0.84rem] leading-[1.6] text-slate-700 mt-2">
+      <p key="primary-link" className="text-[0.84rem] leading-[1.6] text-slate-600 mt-2">
         {primary.prefix}
-        <SmartLink href={primary.href} className={LINK_TEXT_CLASSNAME}>
-          {primary.label}
-        </SmartLink>
+        <SmartLink href={primary.href} className={LINK_TEXT_CLASSNAME}>{primary.label}</SmartLink>
         {extraLinks}.
       </p>
     );
@@ -951,11 +615,50 @@ function AssistantContextualLinks({
   return <>{links}</>;
 }
 
+// ─── Welcome Screen ───────────────────────────────────────────────────────────
+
+function WelcomeScreen({ onSuggest }: { onSuggest: (text: string) => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center h-full px-4 py-6 text-center select-none">
+      {/* Logo mark */}
+      <div className="relative mb-4">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-green-600 to-green-800 flex items-center justify-center shadow-[0_8px_24px_rgba(1,116,31,0.30)]">
+          <Sparkles className="w-7 h-7 text-white/90" />
+        </div>
+        <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-400 border-2 border-white flex items-center justify-center">
+          <div className="w-2 h-2 rounded-full bg-white" />
+        </div>
+      </div>
+
+      <h3 className="text-[1.05rem] font-bold text-slate-900 mb-1 tracking-tight">MLRIT Assistant</h3>
+      <p className="text-[0.8rem] text-slate-500 mb-5 max-w-[240px] leading-relaxed">
+        Your official digital guide for everything at Marri Laxman Reddy Institute of Technology
+      </p>
+
+      {/* Suggested prompts grid */}
+      <div className="w-full grid grid-cols-2 gap-2 max-w-[320px]">
+        {SUGGESTED_PROMPTS.map(({ icon: Icon, text, label }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => onSuggest(text)}
+            className="group flex flex-col items-start gap-1.5 p-3 rounded-xl bg-white border border-slate-200 hover:border-green-400 hover:bg-green-50/60 transition-all duration-150 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 shadow-sm hover:shadow-md"
+          >
+            <div className="w-7 h-7 rounded-lg bg-green-100 group-hover:bg-green-200 flex items-center justify-center transition-colors">
+              <Icon className="w-3.5 h-3.5 text-green-700" />
+            </div>
+            <span className="text-[0.75rem] font-semibold text-slate-700 leading-tight">{label}</span>
+            <span className="text-[0.68rem] text-slate-400 leading-tight line-clamp-2">{text}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUrl?: string }) {
-  // Plain in-memory conversation state — mounted once in the root layout so
-  // internal client-side navigation never unmounts it or loses chat history.
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -967,8 +670,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
   const [unreadCount, setUnreadCount] = useState(0);
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  const [hasInteracted, setHasInteracted] = useState(false);
 
-  // Launcher rotating invitation state (client-side only to avoid hydration mismatch)
   const [promoIndex, setPromoIndex] = useState(0);
   const [promoDismissed, setPromoDismissed] = useState(true);
 
@@ -984,7 +687,6 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
   const inputRef = useRef<HTMLInputElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
 
-  // Restore session-level promo dismissal state after mount
   useEffect(() => {
     setMounted(true);
     try {
@@ -995,7 +697,6 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     }
   }, []);
 
-  // Rotate launcher invitation message every 4.5s while launcher is visible and not dismissed
   useEffect(() => {
     if (!mounted || isOpen || promoDismissed) return;
     const timer = window.setInterval(() => {
@@ -1009,11 +710,10 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     try {
       sessionStorage.setItem(PROMO_DISMISSED_KEY, '1');
     } catch {
-      // Ignore storage failures in restricted browsing contexts
+      // ignore
     }
   }, []);
 
-  // Auto-scroll to bottom on new messages/loading
   const scrollToBottom = useCallback(
     (smooth = true) => {
       if (scrollRef.current) {
@@ -1026,11 +726,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     [prefersReducedMotion]
   );
 
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages, isLoading, scrollToBottom]);
+  useEffect(() => { scrollToBottom(); }, [messages, isLoading, scrollToBottom]);
 
-  // Show scroll-down indicator when scrolled up & prevent wheel bleed to SmoothScroll
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -1038,9 +735,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
       const isScrolledUp = el.scrollHeight - el.scrollTop - el.clientHeight > 72;
       setShowScrollDown(isScrolledUp);
     };
-    const handleWheel = (e: WheelEvent) => {
-      e.stopPropagation();
-    };
+    const handleWheel = (e: WheelEvent) => { e.stopPropagation(); };
     el.addEventListener('scroll', handleScroll);
     el.addEventListener('wheel', handleWheel, { passive: true });
     return () => {
@@ -1049,7 +744,6 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     };
   }, [isOpen, isMinimized]);
 
-  // Track unread replies while minimized or closed
   useEffect(() => {
     if (!isOpen || isMinimized) {
       const lastMsg = messages[messages.length - 1];
@@ -1062,7 +756,6 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
 
   const clearUnread = () => setUnreadCount(0);
 
-  // Global keyboard shortcut: Ctrl+/ (or Cmd+/) toggles assistant
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === '/') {
@@ -1076,7 +769,6 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  // Focus input cleanly when opened
   useEffect(() => {
     if (isOpen && !isMinimized) {
       clearUnread();
@@ -1090,12 +782,9 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
   const sendMessage = async (text: string) => {
     if (!text.trim() || isLoading) return;
 
-    const userMsg: Message = {
-      role: 'user',
-      content: text,
-      timestamp: new Date(),
-    };
+    if (!hasInteracted) setHasInteracted(true);
 
+    const userMsg: Message = { role: 'user', content: text, timestamp: new Date() };
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setIsLoading(true);
@@ -1115,7 +804,6 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
         throw statusErr;
       }
       const data = await res.json();
-
       setStatus('online');
       setMessages((prev) => [
         ...prev,
@@ -1137,22 +825,10 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
       const httpStatus = (err as { status?: number } | null)?.status;
       setStatus('offline');
       let errorMsg = 'MLRIT Assistant is temporarily unreachable. Please try again in a moment.';
-      if (isTimeout) {
-        errorMsg = 'The request took longer than expected. Please try again.';
-      } else if (httpStatus === 429) {
-        errorMsg = 'Too many requests in a short time. Please wait a moment and try again.';
-      } else if (httpStatus && httpStatus >= 500) {
-        errorMsg = 'MLRIT Assistant is temporarily busy. Please try again in a moment.';
-      }
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: errorMsg,
-          timestamp: new Date(),
-          isError: true,
-        },
-      ]);
+      if (isTimeout) errorMsg = 'The request took longer than expected. Please try again.';
+      else if (httpStatus === 429) errorMsg = 'Too many requests in a short time. Please wait a moment and try again.';
+      else if (httpStatus && httpStatus >= 500) errorMsg = 'MLRIT Assistant is temporarily busy. Please try again in a moment.';
+      setMessages((prev) => [...prev, { role: 'assistant', content: errorMsg, timestamp: new Date(), isError: true }]);
     } finally {
       setIsLoading(false);
     }
@@ -1160,25 +836,14 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
 
   const handleSend = () => sendMessage(input);
 
-  const handleOpen = () => {
-    setIsOpen(true);
-    setIsMinimized(false);
-    clearUnread();
-  };
-
+  const handleOpen = () => { setIsOpen(true); setIsMinimized(false); clearUnread(); };
   const handleClose = () => {
     setIsOpen(false);
     setIsMinimized(false);
     window.setTimeout(() => launcherRef.current?.focus(), 60);
   };
-
   const handleMinimize = () => setIsMinimized(true);
-
-  const handleRestore = () => {
-    setIsMinimized(false);
-    clearUnread();
-  };
-
+  const handleRestore = () => { setIsMinimized(false); clearUnread(); };
   const handleRetry = () => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
     if (lastUser) sendMessage(lastUser.content);
@@ -1186,6 +851,9 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
 
   const currentPromo = LAUNCHER_MESSAGES[promoIndex];
   const showInvitation = mounted && !isOpen && !promoDismissed;
+
+  // Show welcome screen only when conversation is at the initial welcome-only state
+  const showWelcomeScreen = messages.length === 1 && messages[0].role === 'assistant' && !hasInteracted;
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
@@ -1207,184 +875,193 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
               aria-modal="false"
               aria-label="MLRIT Assistant conversation"
               onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.stopPropagation();
-                  handleClose();
-                }
+                if (e.key === 'Escape') { e.stopPropagation(); handleClose(); }
               }}
-              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
               animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               className={cn(
-                'pointer-events-auto flex flex-col overflow-hidden bg-white rounded-2xl border border-slate-200/90',
-                'shadow-[0_14px_40px_rgba(15,23,42,0.12)] transition-[width,height] duration-200',
+                'pointer-events-auto flex flex-col overflow-hidden rounded-2xl',
+                'bg-white shadow-[0_20px_60px_rgba(15,23,42,0.18),0_4px_16px_rgba(15,23,42,0.08)]',
+                'border border-slate-200/60',
+                'transition-[width,height] duration-200',
                 isExpanded
-                  ? 'w-[calc(100vw-2rem)] sm:w-[540px] h-[min(680px,calc(100dvh-6.5rem))]'
-                  : 'w-[calc(100vw-2rem)] sm:w-[410px] h-[min(580px,calc(100dvh-6.5rem))]'
+                  ? 'w-[calc(100vw-2rem)] sm:w-[560px] h-[min(700px,calc(100dvh-6rem))]'
+                  : 'w-[calc(100vw-2rem)] sm:w-[420px] h-[min(600px,calc(100dvh-6rem))]'
               )}
             >
-              {/* Header */}
-              <div className="bg-green-700 px-4 py-3.5 flex items-center justify-between text-white flex-shrink-0 border-b border-green-800/40">
+              {/* ── Header ── */}
+              <div
+                className="flex-shrink-0 flex items-center justify-between px-4 py-3"
+                style={{ background: 'linear-gradient(135deg, #015a18 0%, #01741f 60%, #018f28 100%)' }}
+              >
+                {/* Identity */}
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center overflow-hidden p-1 flex-shrink-0 ring-1 ring-white/30">
-                    {!logoFailed ? (
-                      <img
-                        src="/vectors/mlrit-logo-colorful.svg"
-                        alt="MLRIT Logo"
-                        className="w-full h-full object-contain"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (target.src.endsWith('/vectors/mlrit-logo-colorful.svg')) {
-                            target.src = '/vectors/mlrit-logo.svg';
-                          } else {
-                            setLogoFailed(true);
-                          }
-                        }}
-                      />
-                    ) : (
-                      <span
-                        className="w-full h-full rounded-full bg-green-700 flex items-center justify-center text-[10px] font-bold text-white tracking-tight"
-                        aria-label="MLRIT"
-                      >
-                        MLR
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <h2 className="font-semibold text-[0.94rem] leading-tight truncate">MLRIT Assistant</h2>
-                      <span
-                        className={cn(
-                          'w-2 h-2 rounded-full flex-shrink-0',
-                          status === 'offline' ? 'bg-amber-300' : 'bg-emerald-300'
-                        )}
-                        title={status === 'offline' ? 'Temporarily offline' : 'Online'}
-                        aria-hidden="true"
-                      />
+                  {/* Logo container */}
+                  <div className="relative flex-shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center overflow-hidden p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                      {!logoFailed ? (
+                        <img
+                          src="/vectors/mlrit-logo-colorful.svg"
+                          alt="MLRIT Logo"
+                          className="w-full h-full object-contain"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (target.src.endsWith('/vectors/mlrit-logo-colorful.svg')) {
+                              target.src = '/vectors/mlrit-logo.svg';
+                            } else {
+                              setLogoFailed(true);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <span className="text-[11px] font-extrabold text-white tracking-tight leading-none">MLR</span>
+                      )}
                     </div>
-                    <p className="text-[11.5px] text-white/85 leading-tight truncate">
-                      Official Digital Campus Assistant
+                    {/* Online status dot */}
+                    <span
+                      className={cn(
+                        'absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-green-700',
+                        status === 'offline' ? 'bg-amber-400' : 'bg-emerald-400'
+                      )}
+                      title={status === 'offline' ? 'Temporarily offline' : 'Online'}
+                      aria-hidden="true"
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <h2 className="font-bold text-[0.95rem] leading-tight text-white truncate tracking-tight">
+                      MLRIT Assistant
+                    </h2>
+                    <p className="text-[11px] text-white/70 leading-tight truncate font-medium">
+                      {status === 'connecting' ? 'Thinking…' : status === 'offline' ? 'Temporarily offline' : 'Official Campus Guide · Online'}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 flex-shrink-0">
+                {/* Controls */}
+                <div className="flex items-center gap-0.5 flex-shrink-0">
                   <button
                     type="button"
                     onClick={() => setIsExpanded((v) => !v)}
-                    className="hidden sm:inline-flex p-2 hover:bg-white/15 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    className="hidden sm:inline-flex w-8 h-8 items-center justify-center rounded-lg text-white/70 hover:text-white hover:bg-white/15 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                     title={isExpanded ? 'Restore size' : 'Expand window'}
                     aria-label={isExpanded ? 'Restore chatbot window size' : 'Expand chatbot window size'}
                   >
-                    {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                    {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                   </button>
                   <button
                     type="button"
                     onClick={handleMinimize}
-                    className="p-2 hover:bg-white/15 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-white/70 hover:text-white hover:bg-white/15 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                     title="Minimise"
                     aria-label="Minimise chatbot"
                   >
-                    <Minus className="w-4 h-4" />
+                    <Minus className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={handleClose}
-                    className="p-2 hover:bg-white/15 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-white/70 hover:text-white hover:bg-white/15 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                     title="Close"
                     aria-label="Close chatbot"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Conversation Body — clean white surface with borderless assistant responses */}
+              {/* ── Conversation Body ── */}
               <div
                 ref={scrollRef}
                 data-lenis-prevent="true"
                 aria-live="polite"
-                className="flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-4 space-y-5 bg-[#fbfdfb] relative scroll-smooth"
+                className="flex-1 overflow-y-auto overscroll-contain touch-pan-y relative"
+                style={{ background: '#f8faf8' }}
               >
-                {messages.map((msg, idx) => {
-                  const isUser = msg.role === 'user';
-                  return (
-                    <div
-                      key={idx}
-                      data-testid={isUser ? 'user-message' : 'assistant-message'}
-                      className={cn('flex gap-2.5 items-start', isUser ? 'justify-end' : 'justify-start')}
-                    >
-                      {!isUser && (
+                {showWelcomeScreen ? (
+                  <WelcomeScreen onSuggest={(text) => { sendMessage(text); }} />
+                ) : (
+                  <div className="px-4 py-4 space-y-4">
+                    {messages.map((msg, idx) => {
+                      const isUser = msg.role === 'user';
+                      return (
                         <div
-                          className="w-7 h-7 rounded-full bg-green-100/90 border border-green-200 flex items-center justify-center flex-shrink-0 mt-0.5"
-                          aria-hidden="true"
+                          key={idx}
+                          data-testid={isUser ? 'user-message' : 'assistant-message'}
+                          className={cn('flex gap-2.5 items-end', isUser ? 'justify-end' : 'justify-start')}
                         >
-                          <span className="text-[11px] font-bold text-green-700 leading-none">M</span>
-                        </div>
-                      )}
-
-                      {isUser ? (
-                        <div className="max-w-[82%] bg-green-700 text-white rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-[0.86rem] leading-relaxed [overflow-wrap:anywhere]">
-                          <p>{msg.content}</p>
-                        </div>
-                      ) : (
-                        /* Borderless, box-free assistant response rendered cleanly on canvas */
-                        <div
-                          className={cn(
-                            'flex-1 min-w-0 pt-0.5 text-[0.86rem]',
-                            msg.isError ? 'text-red-700' : 'text-slate-800'
-                          )}
-                        >
-                          {formatContent(msg.content, msg.entities)}
-
-                          <AssistantContextualLinks msg={msg} brochureUrl={brochureUrl} />
-
-                          {msg.isError && (
-                            <button
-                              type="button"
-                              onClick={handleRetry}
-                              className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-red-700 hover:text-red-900 underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded"
+                          {/* Assistant avatar */}
+                          {!isUser && (
+                            <div
+                              className="w-7 h-7 rounded-full bg-gradient-to-br from-green-600 to-green-800 flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm"
+                              aria-hidden="true"
                             >
-                              <RefreshCw className="w-3.5 h-3.5" /> Retry
-                            </button>
+                              <span className="text-[10px] font-black text-white leading-none">M</span>
+                            </div>
+                          )}
+
+                          {/* Message bubble */}
+                          {isUser ? (
+                            <div className="max-w-[80%] bg-gradient-to-br from-green-700 to-green-800 text-white rounded-2xl rounded-br-sm px-4 py-2.5 text-[0.855rem] leading-relaxed [overflow-wrap:anywhere] shadow-sm">
+                              <p>{msg.content}</p>
+                            </div>
+                          ) : (
+                            <div className={cn('flex-1 min-w-0 max-w-[88%]')}>
+                              <div className={cn(
+                                'rounded-2xl rounded-bl-sm px-4 py-3 text-[0.86rem]',
+                                msg.isError
+                                  ? 'bg-red-50 border border-red-200/80'
+                                  : 'bg-white border border-slate-200/80 shadow-sm'
+                              )}>
+                                {formatContent(msg.content, msg.entities)}
+                                <AssistantContextualLinks msg={msg} brochureUrl={brochureUrl} />
+                                {msg.isError && (
+                                  <button
+                                    type="button"
+                                    onClick={handleRetry}
+                                    className="mt-2.5 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-red-600 hover:text-red-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded"
+                                  >
+                                    <RefreshCw className="w-3 h-3" /> Try again
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* User avatar */}
+                          {isUser && (
+                            <div
+                              className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center flex-shrink-0 mb-0.5"
+                              aria-hidden="true"
+                            >
+                              <User className="w-3.5 h-3.5 text-slate-500" />
+                            </div>
                           )}
                         </div>
-                      )}
+                      );
+                    })}
 
-                      {isUser && (
-                        <div
-                          className="w-7 h-7 rounded-full bg-green-700 flex items-center justify-center flex-shrink-0 mt-0.5"
-                          aria-hidden="true"
-                        >
-                          <User className="w-3.5 h-3.5 text-white" />
+                    {/* Loading indicator */}
+                    {isLoading && (
+                      <div className="flex gap-2.5 items-end justify-start" aria-label="MLRIT Assistant is typing">
+                        <div className="w-7 h-7 rounded-full bg-gradient-to-br from-green-600 to-green-800 flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm" aria-hidden="true">
+                          <span className="text-[10px] font-black text-white leading-none">M</span>
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* Borderless Loading Indicator */}
-                {isLoading && (
-                  <div className="flex gap-2.5 items-center justify-start" aria-label="MLRIT Assistant is typing">
-                    <div
-                      className="w-7 h-7 rounded-full bg-green-100/90 border border-green-200 flex items-center justify-center flex-shrink-0"
-                      aria-hidden="true"
-                    >
-                      <span className="text-[11px] font-bold text-green-700 leading-none">M</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 py-2">
-                      {[0, 1, 2].map((i) => (
-                        <span
-                          key={i}
-                          className={cn(
-                            'w-2 h-2 rounded-full bg-green-600/75',
-                            !prefersReducedMotion && 'animate-bounce'
-                          )}
-                          style={!prefersReducedMotion ? { animationDelay: `${i * 0.14}s` } : undefined}
-                        />
-                      ))}
-                    </div>
+                        <div className="bg-white border border-slate-200/80 rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm">
+                          <div className="flex items-center gap-1.5">
+                            {[0, 1, 2].map((i) => (
+                              <span
+                                key={i}
+                                className={cn('w-2 h-2 rounded-full bg-green-500', !prefersReducedMotion && 'animate-bounce')}
+                                style={!prefersReducedMotion ? { animationDelay: `${i * 0.15}s` } : undefined}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1398,7 +1075,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                       exit={{ opacity: 0, y: 6 }}
                       onClick={() => scrollToBottom()}
                       aria-label="Scroll to latest messages"
-                      className="sticky bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 bg-green-700 text-white text-[11px] font-medium px-3 py-1.5 rounded-full shadow-lg hover:bg-green-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2"
+                      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 bg-slate-800/90 backdrop-blur-sm text-white text-[11px] font-medium px-3.5 py-1.5 rounded-full shadow-lg hover:bg-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-600 focus-visible:ring-offset-2"
                     >
                       <ChevronDown className="w-3.5 h-3.5" /> Latest
                     </motion.button>
@@ -1406,9 +1083,13 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                 </AnimatePresence>
               </div>
 
-              {/* Composer Input */}
-              <div className="flex-shrink-0 px-3.5 py-3 bg-white border-t border-slate-200/80">
-                <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:bg-white focus-within:border-green-600 focus-within:ring-2 focus-within:ring-green-600/15 transition-all">
+              {/* ── Composer ── */}
+              <div className="flex-shrink-0 bg-white border-t border-slate-200/80 px-3.5 pt-3 pb-3">
+                <div className={cn(
+                  'flex items-center gap-2 rounded-xl px-3.5 py-2.5 transition-all duration-150',
+                  'bg-slate-50 border border-slate-200',
+                  'focus-within:bg-white focus-within:border-green-500 focus-within:ring-2 focus-within:ring-green-500/20'
+                )}>
                   <input
                     ref={inputRef}
                     type="text"
@@ -1418,8 +1099,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                     placeholder="Ask anything about MLRIT…"
                     aria-label="Message MLRIT Assistant"
                     maxLength={2000}
-                    className="flex-1 bg-transparent border-none outline-none text-[0.87rem] text-slate-900 placeholder:text-slate-400"
                     disabled={isLoading}
+                    className="flex-1 bg-transparent border-none outline-none text-[0.875rem] text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
                   />
                   <button
                     type="button"
@@ -1427,21 +1108,20 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                     disabled={!input.trim() || isLoading}
                     aria-label="Send message"
                     className={cn(
-                      'w-8 h-8 rounded-lg flex items-center justify-center transition-colors flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-1',
+                      'flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-150',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-1',
                       input.trim() && !isLoading
-                        ? 'bg-green-700 text-white hover:bg-green-800 cursor-pointer'
-                        : 'text-slate-300 cursor-not-allowed'
+                        ? 'bg-green-700 text-white hover:bg-green-800 shadow-sm cursor-pointer'
+                        : 'bg-transparent text-slate-300 cursor-not-allowed'
                     )}
                   >
-                    {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                   </button>
                 </div>
-                <p className="text-[10px] text-center mt-1.5 text-slate-400">
-                  Official MLRIT campus assistant · Press{' '}
-                  <kbd className="font-mono bg-slate-100 text-slate-600 border border-slate-200 rounded px-1">
-                    Ctrl+/
-                  </kbd>{' '}
-                  to toggle
+                <p className="text-[9.5px] text-center mt-2 text-slate-400 font-medium tracking-wide">
+                  MLRIT Official Campus Assistant &nbsp;·&nbsp; Press{' '}
+                  <kbd className="font-mono bg-slate-100 text-slate-500 border border-slate-200/80 rounded px-1 py-px">Ctrl+/</kbd>
+                  {' '}to toggle
                 </p>
               </div>
             </motion.div>
@@ -1459,12 +1139,13 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
               exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.94 }}
               onClick={handleRestore}
               aria-label="Restore MLRIT Assistant conversation"
-              className="pointer-events-auto flex items-center gap-2 bg-green-700 text-white px-4 py-2.5 rounded-full shadow-lg hover:bg-green-800 transition-colors font-semibold text-[0.82rem] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2"
+              style={{ background: 'linear-gradient(135deg, #015a18 0%, #01741f 100%)' }}
+              className="pointer-events-auto flex items-center gap-2.5 text-white px-4 py-2.5 rounded-full shadow-[0_8px_24px_rgba(1,116,31,0.35)] hover:shadow-[0_12px_32px_rgba(1,116,31,0.45)] transition-shadow font-semibold text-[0.82rem] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2"
             >
               <Maximize2 className="w-3.5 h-3.5" />
               <span>MLRIT Assistant</span>
               {unreadCount > 0 && (
-                <span className="w-5 h-5 rounded-full bg-orange-500 text-white font-bold text-[10px] flex items-center justify-center">
+                <span className="w-5 h-5 rounded-full bg-orange-500 text-white font-bold text-[10px] flex items-center justify-center shadow-sm">
                   {unreadCount}
                 </span>
               )}
@@ -1472,23 +1153,24 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
           )}
         </AnimatePresence>
 
-        {/* ── Floating Launcher Row (Rotating Invitation + Circular Button) ── */}
+        {/* ── Floating Launcher Row ── */}
         <div className="pointer-events-auto flex items-center gap-3">
+          {/* Invitation bubble */}
           <AnimatePresence>
             {showInvitation && (
               <motion.div
                 key="launcher-invitation"
                 data-testid="chatbot-invitation"
-                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 14, scale: 0.96 }}
+                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 16, scale: 0.95 }}
                 animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, x: 0, scale: 1 }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 14, scale: 0.96 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="relative flex items-center bg-white border border-green-200 rounded-2xl shadow-[0_8px_24px_rgba(21,128,61,0.12)] max-w-[calc(100vw-6.5rem)] sm:max-w-[310px] pr-2 py-2.5 pl-3.5"
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 16, scale: 0.95 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="relative flex items-center bg-white border border-green-200/80 rounded-2xl shadow-[0_8px_28px_rgba(1,116,31,0.14)] max-w-[calc(100vw-6.5rem)] sm:max-w-[300px] pr-2 py-2.5 pl-3.5"
               >
                 <button
                   type="button"
                   onClick={handleOpen}
-                  className="text-left min-w-0 flex-1 pr-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+                  className="text-left min-w-0 flex-1 pr-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
                   aria-label={`${currentPromo.headline} ${currentPromo.subtext} Open MLRIT Assistant`}
                 >
                   <AnimatePresence mode="wait">
@@ -1497,21 +1179,18 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                       initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
-                      transition={{ duration: 0.22 }}
+                      transition={{ duration: 0.2 }}
                     >
                       <div className="flex items-center gap-1.5">
                         <span
-                          className={cn(
-                            'w-2 h-2 rounded-full bg-green-600 flex-shrink-0',
-                            !prefersReducedMotion && 'animate-pulse'
-                          )}
+                          className={cn('w-2 h-2 rounded-full bg-green-500 flex-shrink-0', !prefersReducedMotion && 'animate-pulse')}
                           aria-hidden="true"
                         />
-                        <p className="text-[12.5px] sm:text-[13px] font-semibold text-green-900 leading-snug">
+                        <p className="text-[12.5px] sm:text-[13px] font-bold text-slate-900 leading-snug">
                           {currentPromo.headline}
                         </p>
                       </div>
-                      <p className="text-[11px] sm:text-[11.5px] text-slate-600 leading-snug mt-0.5 pl-3.5">
+                      <p className="text-[11px] sm:text-[11.5px] text-slate-500 leading-snug mt-0.5 pl-3.5">
                         {currentPromo.subtext}
                       </p>
                     </motion.div>
@@ -1520,13 +1199,10 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
 
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    dismissPromo();
-                  }}
+                  onClick={(e) => { e.stopPropagation(); dismissPromo(); }}
                   aria-label="Dismiss assistant invitation"
                   title="Dismiss"
-                  className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors flex-shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1534,28 +1210,31 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
             )}
           </AnimatePresence>
 
-          {/* Circular MLRIT Launcher Button */}
+          {/* FAB — Launcher Button */}
           <motion.button
             ref={launcherRef}
             type="button"
             data-testid="chatbot-launcher"
-            whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
-            whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+            whileHover={prefersReducedMotion ? undefined : { scale: 1.06 }}
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
             onClick={isOpen ? handleClose : handleOpen}
+            style={!isOpen ? { background: 'linear-gradient(135deg, #015a18 0%, #01741f 60%, #018f28 100%)' } : undefined}
             className={cn(
-              'relative w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(21,128,61,0.28)] transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-2',
+              'relative w-14 h-14 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2',
               isOpen
-                ? 'bg-white text-green-700 border border-green-200 hover:bg-green-50'
-                : 'bg-green-700 text-white hover:bg-green-800 ring-4 ring-green-600/15'
+                ? 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 shadow-[0_4px_16px_rgba(15,23,42,0.12)]'
+                : 'text-white shadow-[0_8px_28px_rgba(1,116,31,0.40)] hover:shadow-[0_12px_36px_rgba(1,116,31,0.50)]'
             )}
             aria-label={isOpen ? 'Close MLRIT Assistant (Ctrl+/)' : 'Open MLRIT Assistant (Ctrl+/)'}
             aria-expanded={isOpen && !isMinimized}
             title="MLRIT Assistant (Ctrl+/)"
           >
+            {/* Pulse ring — only when closed */}
             {!isOpen && !prefersReducedMotion && (
               <span
-                className="absolute inset-0 rounded-full bg-green-600/20 animate-ping pointer-events-none"
-                style={{ animationDuration: '3.2s' }}
+                className="absolute inset-0 rounded-full bg-green-500/25 animate-ping pointer-events-none"
+                style={{ animationDuration: '3s' }}
                 aria-hidden="true"
               />
             )}
@@ -1569,7 +1248,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                   exit={prefersReducedMotion ? undefined : { rotate: 90, opacity: 0 }}
                   transition={{ duration: 0.14 }}
                 >
-                  <X className="w-6 h-6" />
+                  <X className="w-5 h-5" />
                 </motion.div>
               ) : (
                 <motion.div
