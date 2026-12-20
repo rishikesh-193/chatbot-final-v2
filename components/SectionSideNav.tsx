@@ -66,10 +66,12 @@ export default function SectionSideNav({
 
   return (
     <div
-      className="hidden lg:block sticky self-start overflow-y-auto"
+      className="hidden lg:block overflow-y-auto"
       style={{
+        position: 'sticky',
         top: 'calc(var(--subnav-top, 64px) + 24px)',
-        maxHeight: 'calc(100dvh - var(--subnav-top, 64px) - 48px)',
+        height: 'calc(100dvh - var(--subnav-top, 64px) - 48px)',
+        alignSelf: 'flex-start',
         scrollbarWidth: 'none',
         width: '220px',
         flexShrink: 0,

@@ -221,7 +221,7 @@ export default function DepartmentDetail({ department: d, faculty }: Props) {
         <div className="max-w-[1600px] mx-auto px-6 md:px-12 lg:px-16 py-8 md:py-12 grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-10 lg:gap-14">
 
           {/* ── Unified sidebar (desktop only) ── */}
-          <aside className="hidden lg:block sticky self-start top-[calc(var(--subnav-top)+24px)] transition-[top] duration-300 ease-out-quart max-h-[calc(100dvh-var(--subnav-top)-48px)] overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+          <aside className="hidden lg:block overflow-y-auto" style={{ position: 'sticky', top: 'calc(var(--subnav-top, 64px) + 24px)', height: 'calc(100dvh - var(--subnav-top, 64px) - 48px)', alignSelf: 'flex-start', scrollbarWidth: 'none' }}>
             {/* Back + Home */}
             <div className="flex items-center gap-1 mb-4 px-1">
               <button
