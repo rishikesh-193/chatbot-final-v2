@@ -977,11 +977,24 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                           {/* Assistant avatar */}
                           {!isUser && (
                             <div
-                              className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm"
-                              style={{ background: '#01741f' }}
+                              className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm overflow-hidden bg-white border"
+                              style={{ borderColor: '#e4e0d7' }}
                               aria-hidden="true"
                             >
-                              <span className="text-[10px] font-black text-white leading-none">M</span>
+                              {!logoFailed ? (
+                                <img
+                                  src="/vectors/mlrit-logo-colorful.svg"
+                                  alt="MLRIT"
+                                  className="w-5 h-5 object-contain"
+                                  onError={(e) => {
+                                    const t = e.currentTarget;
+                                    if (t.src.endsWith('mlrit-logo-colorful.svg')) { t.src = '/vectors/mlrit-logo.svg'; }
+                                    else { setLogoFailed(true); }
+                                  }}
+                                />
+                              ) : (
+                                <span className="text-[9px] font-extrabold leading-none" style={{ color: '#01741f' }}>MLR</span>
+                              )}
                             </div>
                           )}
 
@@ -1028,8 +1041,21 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                     {/* Loading indicator */}
                     {isLoading && (
                       <div className="flex gap-2.5 items-end justify-start" aria-label="MLRIT Assistant is typing">
-                        <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm" style={{ background: '#01741f' }} aria-hidden="true">
-                          <span className="text-[10px] font-black text-white leading-none">M</span>
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm overflow-hidden bg-white border" style={{ borderColor: '#e4e0d7' }} aria-hidden="true">
+                          {!logoFailed ? (
+                            <img
+                              src="/vectors/mlrit-logo-colorful.svg"
+                              alt="MLRIT"
+                              className="w-5 h-5 object-contain"
+                              onError={(e) => {
+                                const t = e.currentTarget;
+                                if (t.src.endsWith('mlrit-logo-colorful.svg')) { t.src = '/vectors/mlrit-logo.svg'; }
+                                else { setLogoFailed(true); }
+                              }}
+                            />
+                          ) : (
+                            <span className="text-[9px] font-extrabold leading-none" style={{ color: '#01741f' }}>MLR</span>
+                          )}
                         </div>
                         <div className="bg-white border rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm" style={{ borderColor: '#e4e0d7' }}>
                           <div className="flex items-center gap-1.5">
