@@ -222,6 +222,27 @@ export default function DepartmentDetail({ department: d, faculty }: Props) {
 
           {/* ── Unified sidebar (desktop only) ── */}
           <aside className="hidden lg:block sticky self-start top-[calc(var(--subnav-top)+24px)] transition-[top] duration-300 ease-out-quart max-h-[calc(100dvh-var(--subnav-top)-48px)] overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+            {/* Back + Home */}
+            <div className="flex items-center gap-1 mb-4 px-1">
+              <button
+                type="button"
+                onClick={() => window.history.back()}
+                title="Go back"
+                className="flex items-center gap-1 text-[0.72rem] font-medium text-muted hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-neutral-100"
+              >
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
+                  <path d="M7.5 2L3.5 6L7.5 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+                Back
+              </button>
+              <span className="text-border select-none">·</span>
+              <a href="/" title="Go to Home" className="flex items-center gap-1 text-[0.72rem] font-medium text-muted hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-neutral-100">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
+                  <path d="M1.5 5.5L6 1.5L10.5 5.5V10.5H7.5V7.5H4.5V10.5H1.5V5.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+                Home
+              </a>
+            </div>
             <p className="font-mono text-[0.6rem] font-extrabold tracking-[0.22em] uppercase text-secondary mb-3 px-1">
               Navigation
             </p>
