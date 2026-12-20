@@ -280,7 +280,7 @@ const KEY_INFO_REGEX = new RegExp(
 );
 
 const LINK_TEXT_CLASSNAME =
-  'font-medium text-green-700 underline decoration-green-600/65 decoration-[1.5px] underline-offset-[3px] hover:text-green-900 hover:decoration-green-800 transition-colors cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-1';
+  'font-medium [color:#01741f] underline [decoration-color:#01741f]/60 decoration-[1.5px] underline-offset-[3px] hover:[color:#015416] hover:[decoration-color:#015416] active:[decoration-color:#e85d04] transition-colors cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d04]/50 focus-visible:ring-offset-1';
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -312,7 +312,7 @@ function highlightText(text: string, keyPrefix: string, entities?: EntityLink[])
       href ? (
         <SmartLink key={`${keyPrefix}-h${idx}`} href={href} className={LINK_TEXT_CLASSNAME}>{matched}</SmartLink>
       ) : (
-        <strong key={`${keyPrefix}-h${idx}`} className="font-semibold text-green-800">{matched}</strong>
+        <strong key={`${keyPrefix}-h${idx}`} className="font-semibold" style={{ color: '#01741f' }}>{matched}</strong>
       )
     );
     lastIdx = start + matched.length;
@@ -446,7 +446,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
   const flushNumbered = () => {
     if (numberedBuffer.length > 0) {
       elements.push(
-        <ol key={`ol-${elements.length}`} className="my-2 space-y-1.5 pl-5 list-decimal marker:text-green-700 marker:font-semibold">
+        <ol key={`ol-${elements.length}`} className="my-2 space-y-1.5 pl-5 list-decimal marker:[color:#01741f] marker:font-semibold">
           {numberedBuffer}
         </ol>
       );
@@ -465,7 +465,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
     if (headingMatch) {
       flushAll();
       elements.push(
-        <p key={lineIdx} className="text-[0.88rem] font-semibold text-green-900 mt-3 mb-1 first:mt-0 tracking-tight">
+        <p key={lineIdx} className="text-[0.88rem] font-semibold [color:#01741f] mt-3 mb-1 first:mt-0 tracking-tight">
           {parseInline(headingMatch[1], `${lineIdx}-hd`, entities)}
         </p>
       );
@@ -477,7 +477,7 @@ function formatContent(content: string, entities?: EntityLink[]) {
       const cleanLine = trimmed.replace(/^[-*•]\s+/, '');
       bulletBuffer.push(
         <li key={lineIdx} className="flex items-start gap-2.5 text-[0.855rem] leading-[1.6] text-slate-700">
-          <span className="mt-[9px] w-1.5 h-1.5 rounded-full bg-green-500/80 flex-shrink-0" aria-hidden="true" />
+          <span className="mt-[9px] w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: '#01741f' }} aria-hidden="true" />
           <span className="min-w-0 [overflow-wrap:anywhere]">{parseInline(cleanLine, `${lineIdx}`, entities)}</span>
         </li>
       );
@@ -960,7 +960,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                 data-lenis-prevent="true"
                 aria-live="polite"
                 className="flex-1 overflow-y-auto overscroll-contain touch-pan-y relative"
-                style={{ background: '#f8faf8' }}
+                style={{ background: '#faf7f0' }}
               >
                 {showWelcomeScreen ? (
                   <WelcomeScreen />
@@ -977,7 +977,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                           {/* Assistant avatar */}
                           {!isUser && (
                             <div
-                              className="w-7 h-7 rounded-full bg-gradient-to-br from-green-600 to-green-800 flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm"
+                              className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm"
+                              style={{ background: '#01741f' }}
                               aria-hidden="true"
                             >
                               <span className="text-[10px] font-black text-white leading-none">M</span>
@@ -986,17 +987,15 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
 
                           {/* Message bubble */}
                           {isUser ? (
-                            <div className="max-w-[80%] bg-gradient-to-br from-green-700 to-green-800 text-white rounded-2xl rounded-br-sm px-4 py-2.5 text-[0.855rem] leading-relaxed [overflow-wrap:anywhere] shadow-sm">
+                            <div className="max-w-[80%] text-white rounded-2xl rounded-br-sm px-4 py-2.5 text-[0.855rem] leading-relaxed [overflow-wrap:anywhere] shadow-sm" style={{ background: '#01741f' }}>
                               <p>{msg.content}</p>
                             </div>
                           ) : (
                             <div className={cn('flex-1 min-w-0 max-w-[88%]')}>
-                              <div className={cn(
-                                'rounded-2xl rounded-bl-sm px-4 py-3 text-[0.86rem]',
-                                msg.isError
-                                  ? 'bg-red-50 border border-red-200/80'
-                                  : 'bg-white border border-slate-200/80 shadow-sm'
-                              )}>
+                              <div
+                                className={cn('rounded-2xl rounded-bl-sm px-4 py-3 text-[0.86rem]', msg.isError ? 'bg-red-50 border border-red-200/80' : 'bg-white border shadow-sm')}
+                                style={msg.isError ? undefined : { borderColor: '#e4e0d7' }}
+                              >
                                 {formatContent(msg.content, msg.entities)}
                                 <AssistantContextualLinks msg={msg} brochureUrl={brochureUrl} />
                                 {msg.isError && (
@@ -1015,10 +1014,11 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                           {/* User avatar */}
                           {isUser && (
                             <div
-                              className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center flex-shrink-0 mb-0.5"
+                              className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5"
+                              style={{ background: '#e4e0d7' }}
                               aria-hidden="true"
                             >
-                              <User className="w-3.5 h-3.5 text-slate-500" />
+                              <User className="w-3.5 h-3.5" style={{ color: '#01741f' }} />
                             </div>
                           )}
                         </div>
@@ -1028,16 +1028,16 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                     {/* Loading indicator */}
                     {isLoading && (
                       <div className="flex gap-2.5 items-end justify-start" aria-label="MLRIT Assistant is typing">
-                        <div className="w-7 h-7 rounded-full bg-gradient-to-br from-green-600 to-green-800 flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm" aria-hidden="true">
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm" style={{ background: '#01741f' }} aria-hidden="true">
                           <span className="text-[10px] font-black text-white leading-none">M</span>
                         </div>
-                        <div className="bg-white border border-slate-200/80 rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm">
+                        <div className="bg-white border rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm" style={{ borderColor: '#e4e0d7' }}>
                           <div className="flex items-center gap-1.5">
                             {[0, 1, 2].map((i) => (
                               <span
                                 key={i}
-                                className={cn('w-2 h-2 rounded-full bg-green-500', !prefersReducedMotion && 'animate-bounce')}
-                                style={!prefersReducedMotion ? { animationDelay: `${i * 0.15}s` } : undefined}
+                                className={cn('w-2 h-2 rounded-full', !prefersReducedMotion && 'animate-bounce')}
+                                style={!prefersReducedMotion ? { background: '#01741f', animationDelay: `${i * 0.15}s` } : { background: '#01741f' }}
                               />
                             ))}
                           </div>
@@ -1057,7 +1057,10 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                       exit={{ opacity: 0, y: 6 }}
                       onClick={() => scrollToBottom()}
                       aria-label="Scroll to latest messages"
-                      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 bg-slate-800/90 backdrop-blur-sm text-white text-[11px] font-medium px-3.5 py-1.5 rounded-full shadow-lg hover:bg-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-600 focus-visible:ring-offset-2"
+                      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 backdrop-blur-sm text-white text-[11px] font-medium px-3.5 py-1.5 rounded-full shadow-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+                      style={{ background: '#01741f' }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = '#e85d04'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = '#01741f'; }}
                     >
                       <ChevronDown className="w-3.5 h-3.5" /> Latest
                     </motion.button>
@@ -1066,12 +1069,15 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
               </div>
 
               {/* ── Composer ── */}
-              <div className="flex-shrink-0 bg-white border-t border-slate-200/80 px-3.5 pt-3 pb-3">
+              <div className="flex-shrink-0 border-t px-3.5 pt-3 pb-3" style={{ background: '#faf7f0', borderColor: '#e4e0d7' }}>
                 <div className={cn(
                   'flex items-center gap-2 rounded-xl px-3.5 py-2.5 transition-all duration-150',
-                  'bg-slate-50 border border-slate-200',
-                  'focus-within:bg-white focus-within:border-green-500 focus-within:ring-2 focus-within:ring-green-500/20'
-                )}>
+                  'border',
+                  'focus-within:ring-2'
+                )} style={{ background: '#fff', borderColor: '#e4e0d7' }}
+                  onFocus={(e) => { const el = e.currentTarget; el.style.borderColor = '#e85d04'; el.style.boxShadow = '0 0 0 3px rgba(232,93,4,0.12)'; }}
+                  onBlur={(e) => { const el = e.currentTarget; el.style.borderColor = '#e4e0d7'; el.style.boxShadow = 'none'; }}
+                >
                   <input
                     ref={inputRef}
                     type="text"
@@ -1091,18 +1097,23 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                     aria-label="Send message"
                     className={cn(
                       'flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-150',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-1',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
                       input.trim() && !isLoading
-                        ? 'bg-green-700 text-white hover:bg-green-800 shadow-sm cursor-pointer'
+                        ? 'text-white shadow-sm cursor-pointer'
                         : 'bg-transparent text-slate-300 cursor-not-allowed'
                     )}
+                    style={input.trim() && !isLoading ? { background: '#01741f' } : undefined}
+                    onMouseEnter={(e) => { if (input.trim() && !isLoading) { e.currentTarget.style.background = '#e85d04'; e.currentTarget.style.boxShadow = '0 0 0 2px rgba(232,93,4,0.25)'; } }}
+                    onMouseLeave={(e) => { if (input.trim() && !isLoading) { e.currentTarget.style.background = '#01741f'; e.currentTarget.style.boxShadow = ''; } }}
+                    onFocus={(e) => { if (input.trim() && !isLoading) { e.currentTarget.style.boxShadow = '0 0 0 3px rgba(232,93,4,0.30)'; } }}
+                    onBlur={(e) => { e.currentTarget.style.boxShadow = ''; }}
                   >
                     {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                   </button>
                 </div>
-                <p className="text-[9.5px] text-center mt-2 text-slate-400 font-medium tracking-wide">
+                <p className="text-[9.5px] text-center mt-2 font-medium tracking-wide" style={{ color: '#9d9b94' }}>
                   MLRIT Official Campus Assistant &nbsp;·&nbsp; Press{' '}
-                  <kbd className="font-mono bg-slate-100 text-slate-500 border border-slate-200/80 rounded px-1 py-px">Ctrl+/</kbd>
+                  <kbd className="font-mono rounded px-1 py-px" style={{ background: '#f1ece1', color: '#6a6a64', border: '1px solid #e4e0d7' }}>Ctrl+/</kbd>
                   {' '}to toggle
                 </p>
               </div>
@@ -1147,7 +1158,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                 animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, x: 0, scale: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 16, scale: 0.95 }}
                 transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="relative flex items-center bg-white border border-green-200/80 rounded-2xl shadow-[0_8px_28px_rgba(1,116,31,0.14)] max-w-[calc(100vw-6.5rem)] sm:max-w-[300px] pr-2 py-2.5 pl-3.5"
+                className="relative flex items-center bg-white rounded-2xl shadow-[0_8px_28px_rgba(1,116,31,0.14)] max-w-[calc(100vw-6.5rem)] sm:max-w-[300px] pr-2 py-2.5 pl-3.5" style={{ border: '1px solid #e4e0d7' }}
               >
                 <button
                   type="button"
@@ -1165,7 +1176,8 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                     >
                       <div className="flex items-center gap-1.5">
                         <span
-                          className={cn('w-2 h-2 rounded-full bg-green-500 flex-shrink-0', !prefersReducedMotion && 'animate-pulse')}
+                          className={cn('w-2 h-2 rounded-full flex-shrink-0', !prefersReducedMotion && 'animate-pulse')}
+                          style={{ background: '#01741f' }}
                           aria-hidden="true"
                         />
                         <p className="text-[12.5px] sm:text-[13px] font-bold text-slate-900 leading-snug">
@@ -1203,7 +1215,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
             style={!isOpen ? { background: 'linear-gradient(135deg, #015a18 0%, #01741f 60%, #018f28 100%)' } : undefined}
             className={cn(
               'relative w-14 h-14 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d04]/60 focus-visible:ring-offset-2',
               isOpen
                 ? 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 shadow-[0_4px_16px_rgba(15,23,42,0.12)]'
                 : 'text-white shadow-[0_8px_28px_rgba(1,116,31,0.40)] hover:shadow-[0_12px_36px_rgba(1,116,31,0.50)]'
