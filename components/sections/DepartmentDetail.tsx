@@ -185,17 +185,14 @@ export default function DepartmentDetail({ department: d, faculty }: Props) {
       {/* ── HERO — editorial chapter cover ─────────────────── */}
       <DepartmentHero department={d} reels={d.reels ?? []} />
 
-      {/* ── STICKY TAB BAR ─────────────────────────────────── */}
+      {/* ── MOBILE TAB BAR (unchanged, hidden on desktop) ── */}
       <nav
-        className={`bg-white border-b border-border sticky z-40 transition-[top,transform] duration-300 ease-out-quart lg:translate-y-0 ${
+        className={`bg-white border-b border-border sticky z-40 transition-[top,transform] duration-300 ease-out-quart lg:hidden ${
           navHidden ? '-translate-y-full' : 'translate-y-0'
         }`}
         style={{ top: 'var(--subnav-top)' }}
       >
-        {/* Mobile / tablet — all tabs visible at once, wrapping instead of scrolling off-screen.
-            The whole bar slides away on scroll-down and back on scroll-up, same as the main
-            navbar — but only below lg (the lg:translate-y-0 override keeps desktop static). */}
-        <div className="flex flex-wrap gap-1 max-w-[1600px] mx-auto pl-4 pr-14 py-1.5 lg:hidden">
+        <div className="flex flex-wrap gap-1 max-w-[1600px] mx-auto pl-4 pr-14 py-1.5">
           {visibleTabs.map((t) => {
             const active = t.id === tab;
             return (
@@ -204,10 +201,7 @@ export default function DepartmentDetail({ department: d, faculty }: Props) {
                 type="button"
                 onClick={() => {
                   setTab(t.id);
-                  window.scrollTo({
-                    top: Math.max(0, window.scrollY),
-                    behavior: 'auto',
-                  });
+                  window.scrollTo({ top: Math.max(0, window.scrollY), behavior: 'auto' });
                 }}
                 className={`px-2.5 py-1 rounded-full text-[0.7rem] leading-tight font-medium border transition-colors whitespace-nowrap ${
                   active
@@ -220,64 +214,81 @@ export default function DepartmentDetail({ department: d, faculty }: Props) {
             );
           })}
         </div>
-
-        {/* Desktop — original horizontal underline tabs, unchanged */}
-        <div className="hidden lg:flex items-center gap-1 max-w-[1600px] mx-auto px-2 md:px-6 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-          {visibleTabs.map((t) => {
-            const active = t.id === tab;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setTab(t.id);
-                  window.scrollTo({
-                    top: Math.max(0, window.scrollY),
-                    behavior: 'auto',
-                  });
-                }}
-                className={`shrink-0 px-4 py-4 font-sans font-medium text-[0.88rem] border-b-2 transition-all whitespace-nowrap ${
-                  active
-                    ? 'text-foreground border-primary font-semibold'
-                    : 'text-muted hover:text-foreground border-transparent hover:border-primary'
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
       </nav>
 
-      {/* ── BODY — sidebar + panels ────────────────────────── */}
+      {/* ── BODY — unified sidebar + panels ────────────────── */}
       <div className="bg-white">
-        <div className="max-w-[1600px] mx-auto px-6 md:px-12 lg:px-16 py-8 md:py-12 grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-10 lg:gap-14">
-          {/* Sidebar */}
-          <aside className="lg:sticky lg:self-start lg:top-[calc(var(--subnav-top)+80px)] transition-[top] duration-300 ease-out-quart">
-            <div className="font-mono text-[0.62rem] font-extrabold tracking-[0.22em] uppercase text-secondary mb-4">
-              Quick Nav
-            </div>
-            <nav className="flex flex-col gap-0.5">
-              {quickNavItems.map((n) => {
-                const active = activeNav === n.id;
+        <div className="max-w-[1600px] mx-auto px-6 md:px-12 lg:px-16 py-8 md:py-12 grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-10 lg:gap-14">
+
+          {/* ── Unified sidebar (desktop only) ── */}
+          <aside className="hidden lg:block sticky self-start top-[calc(var(--subnav-top)+24px)] transition-[top] duration-300 ease-out-quart max-h-[calc(100dvh-var(--subnav-top)-48px)] overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+            <p className="font-mono text-[0.6rem] font-extrabold tracking-[0.22em] uppercase text-secondary mb-3 px-1">
+              Navigation
+            </p>
+            <nav className="flex flex-col">
+              {visibleTabs.map((t) => {
+                const isActiveTab = t.id === tab;
+                const subItems: { id: string; label: string }[] =
+                  t.id === 'academics' && d.slug === 'hs'
+                    ? [{ id: 'syllabus-pdfs', label: 'Syllabus PDF' }, { id: 'syllabus-inline', label: 'Year 1 Syllabus' }]
+                    : t.id === 'academics' && d.slug === 'mba'
+                      ? [{ id: 'syllabus-pdfs', label: 'Syllabus' }]
+                      : QUICK_NAV[t.id] ?? [];
+
                 return (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => handleNavClick(n.id)}
-                    className={`group flex items-center gap-3 py-2.5 pl-3 pr-2 rounded-r-md text-left text-[0.86rem] transition-all duration-200 border-l-2 ${
-                      active
-                        ? 'border-primary bg-primary/[0.08] text-primary font-bold'
-                        : 'border-transparent text-muted hover:text-foreground hover:border-border'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                        active ? 'bg-primary' : 'bg-subtle group-hover:bg-foreground'
+                  <div key={t.id}>
+                    {/* Tab heading row */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab(t.id);
+                        window.scrollTo({ top: Math.max(0, window.scrollY), behavior: 'auto' });
+                      }}
+                      className={`w-full flex items-center gap-2.5 text-left px-3 py-2 border-l-2 rounded-r-md transition-all duration-200 ${
+                        isActiveTab
+                          ? 'border-secondary bg-secondary/[0.07] text-secondary'
+                          : 'border-transparent text-foreground hover:border-border hover:bg-neutral-50'
                       }`}
-                    />
-                    {n.label}
-                  </button>
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${isActiveTab ? 'bg-secondary' : 'bg-subtle'}`} />
+                      <span className={`font-sans text-[0.84rem] leading-snug transition-colors ${isActiveTab ? 'font-bold' : 'font-medium'}`}>
+                        {t.label}
+                      </span>
+                    </button>
+
+                    {/* Sub-item anchors */}
+                    {subItems.length > 0 && (
+                      <div className="pl-6 pb-0.5">
+                        {subItems.map((n) => {
+                          const isActiveAnchor = isActiveTab && activeNav === n.id;
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                if (!isActiveTab) {
+                                  setTab(t.id);
+                                  setTimeout(() => handleNavClick(n.id), 60);
+                                } else {
+                                  handleNavClick(n.id);
+                                }
+                              }}
+                              className={`group w-full flex items-center gap-2 text-left px-2 py-1.5 border-l transition-all duration-150 ${
+                                isActiveAnchor
+                                  ? 'border-primary text-primary'
+                                  : 'border-border/60 text-muted hover:text-foreground hover:border-primary/50'
+                              }`}
+                            >
+                              <span className={`w-1 h-1 rounded-full shrink-0 transition-colors ${isActiveAnchor ? 'bg-primary' : 'bg-subtle group-hover:bg-muted'}`} />
+                              <span className={`font-sans text-[0.78rem] leading-snug transition-colors ${isActiveAnchor ? 'font-semibold' : ''}`}>
+                                {n.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </nav>
