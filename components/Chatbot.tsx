@@ -859,10 +859,10 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
               onKeyDown={(e) => {
                 if (e.key === 'Escape') { e.stopPropagation(); handleClose(); }
               }}
-              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
-              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85, y: 20 }}
+              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: [0.85, 1.07, 0.97, 1.03, 1], y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 16 }}
+              transition={prefersReducedMotion ? { duration: 0.15 } : { duration: 0.52, times: [0, 0.35, 0.6, 0.8, 1], ease: 'easeOut' }}
               className={cn(
                 'pointer-events-auto flex flex-col overflow-hidden rounded-2xl',
                 'bg-white shadow-[0_20px_60px_rgba(15,23,42,0.18),0_4px_16px_rgba(15,23,42,0.08)]',
