@@ -8,6 +8,18 @@ import PageHeader from '@/components/PageHeader';
 import Reveal from '@/components/motion/Reveal';
 import MapEmbed from '@/components/MapEmbed';
 import AdmissionsQuickNav from '@/components/AdmissionsQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
+
+const ADMISSIONS_NAV = [
+  { label: 'Overview', href: '/admissions', sections: [] },
+  { label: 'Why MLRIT', href: '/admissions/why-mlrit', sections: [] },
+  { label: 'How to Apply', href: '/admissions/how-to-apply', sections: [] },
+  { label: 'Eligibility', href: '/admissions/eligibility', sections: [] },
+  { label: 'Counselling', href: '/admissions/counselling', sections: [{ id: 'process', label: 'Admission Process' }, { id: 'schedule', label: 'Counselling Schedule' }, { id: 'documents', label: 'Documents' }, { id: 'cutoff', label: 'Cutoff Ranks' }, { id: 'instructions', label: 'Instructions' }, { id: 'bcategory', label: 'B-Category' }] },
+  { label: 'Fee Structure', href: '/admissions/fees', sections: [{ id: 'fees', label: 'Fee Structure' }, { id: 'other', label: 'Other Fees' }] },
+  { label: 'Scholarships', href: '/admissions/scholarships', sections: [] },
+  { label: 'Support', href: '/admissions/support', sections: [] },
+];
 
 // ── FAQ data ───────────────────────────────────────────────────────────────
 const FAQS = [
@@ -122,6 +134,11 @@ export default function SupportPageView({ content }: { content: Record<string, u
       />
       <AdmissionsQuickNav active="/admissions/support" />
 
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-8 pl-6">
+          <SectionSideNav items={ADMISSIONS_NAV} active="/admissions/support" label="Admissions Navigation" />
+        </div>
+        <div className="flex-1 min-w-0">
       <section className="bg-warm-light min-h-screen py-10 md:py-14">
         <div className="max-w-[960px] mx-auto px-6 md:px-12 lg:px-20">
 
@@ -377,6 +394,8 @@ export default function SupportPageView({ content }: { content: Record<string, u
 
         </div>
       </section>
+        </div>
+      </div>
     </>
   );
 }

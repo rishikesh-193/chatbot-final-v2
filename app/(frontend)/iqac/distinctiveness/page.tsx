@@ -3,8 +3,19 @@ import PageHeader from '@/components/PageHeader';
 import { Section, H2 } from '@/components/PageSection';
 import Reveal from '@/components/motion/Reveal';
 import IQACQuickNav from '@/components/IQACQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
 import { Bold } from '@/components/IQACBits';
 import { IQAC_DISTINCTIVENESS as D } from '@/lib/iqac-content';
+
+const IQAC_NAV = [
+  { label: 'Overview', href: '/iqac', sections: [{ id: 'about', label: 'About IQAC' }, { id: 'vision-mission', label: 'Vision & Mission' }, { id: 'quality-policy', label: 'Quality Policy' }, { id: 'functions', label: 'Functions' }] },
+  { label: 'IQAC Composition', href: '/iqac/composition', sections: [] },
+  { label: 'Best Practices', href: '/iqac/best-practices', sections: [] },
+  { label: 'Distinctiveness', href: '/iqac/distinctiveness', sections: [] },
+  { label: 'Reports', href: '/iqac/reports', sections: [] },
+  { label: 'Feedback & SSS', href: '/iqac/feedback', sections: [] },
+  { label: 'Contact Us', href: '/iqac/contact', sections: [] },
+];
 
 export const metadata: Metadata = {
   title: 'Distinctiveness — IQAC — MLRIT',
@@ -24,6 +35,11 @@ export default function DistinctivenessPage() {
       />
       <IQACQuickNav active="/iqac/distinctiveness" />
 
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-8 pl-6">
+          <SectionSideNav items={IQAC_NAV} active="/iqac/distinctiveness" label="Navigation" />
+        </div>
+        <div className="flex-1 min-w-0">
       <Section compact>
         <H2 italic="">{D.title}</H2>
         <div className="mt-4 space-y-4 max-w-[860px]">
@@ -55,6 +71,8 @@ export default function DistinctivenessPage() {
           ))}
         </div>
       </Section>
+        </div>
+      </div>
     </>
   );
 }

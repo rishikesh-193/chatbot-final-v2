@@ -6,8 +6,8 @@ import { asText } from '@/lib/content/sections';
 import PageHeader from '@/components/PageHeader';
 import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
-import { type Mou, MOUS } from '@/lib/placements';
-import SideQuickNav from '@/components/SideQuickNav';
+import { type Mou, MOUS, PLACEMENTS_NAV } from '@/lib/placements';
+import SectionSideNav from '@/components/SectionSideNav';
 
 const gradientText: React.CSSProperties = {
   backgroundImage: 'linear-gradient(180deg, var(--foreground) 0%, var(--primary) 115%)',
@@ -16,9 +16,6 @@ const gradientText: React.CSSProperties = {
 };
 
 
-const NAV_ITEMS = [
-  { id: 'mous', label: 'MoUs & Partnerships' },
-];
 
 // `type` drives which of the two lists a MoU lands in, and the CMS stores it
 // as free text — narrowed on read so a typo files the row under MoU Partner
@@ -50,12 +47,10 @@ export default async function PlacementsMoUsPage() {
       />
       <PlacementsQuickNav active="/placements/mous" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={PLACEMENTS_NAV.map(item => ({ ...item, sections: [] }))} active="/placements/mous" label="Placements Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       {/* Centres of Excellence */}

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import ResearchQuickNav from '@/components/ResearchQuickNav';
 import Reveal from '@/components/motion/Reveal';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 
@@ -34,8 +34,14 @@ const CONTACTS = [
   },
 ];
 
-const NAV_ITEMS = [
-  { id: 'support', label: 'Support' },
+const RESEARCH_NAV = [
+  { label: 'Overview', href: '/research', sections: [] },
+  { label: 'About R&D Cell', href: '/research/about-rdc', sections: [] },
+  { label: 'Research Areas', href: '/research/areas', sections: [] },
+  { label: 'Committees', href: '/research/committees', sections: [] },
+  { label: 'Facilities', href: '/research/facilities', sections: [] },
+  { label: 'Downloads', href: '/research/downloads', sections: [] },
+  { label: 'Support', href: '/research/support', sections: [] },
 ];
 
 export default async function ResearchSupportPage() {
@@ -46,12 +52,10 @@ export default async function ResearchSupportPage() {
     <>
       <ResearchQuickNav active="/research/support" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={RESEARCH_NAV} active="/research/support" label="Research Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       <section id="support" className="bg-warm-light min-h-screen py-6 md:py-14">

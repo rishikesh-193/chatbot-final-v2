@@ -6,6 +6,16 @@ import { createPortal } from 'react-dom';
 import AboutQuickNav from '@/components/AboutQuickNav';
 import PageHeader from '@/components/PageHeader';
 import LeaderScrollStack, { LeaderStackItem } from '@/components/LeaderScrollStack';
+import SectionSideNav from '@/components/SectionSideNav';
+
+const ABOUT_NAV = [
+  { label: 'Overview', href: '/about', sections: [{ id: 'story', label: 'Our Story' }, { id: 'pillars', label: 'Six Pillars' }] },
+  { label: 'Vision & Mission', href: '/about/vision-mission/vision-mission', sections: [{ id: 'vision', label: 'Vision' }, { id: 'mission', label: 'Mission' }, { id: 'values', label: 'Core Values' }] },
+  { label: 'Legacy', href: '/about/legacy', sections: [] },
+  { label: 'Timeline', href: '/about/timeline', sections: [] },
+  { label: 'Rankings & Awards', href: '/about/rankings-awards', sections: [{ id: 'stats', label: 'Accreditations' }, { id: 'awards', label: 'Awards' }] },
+  { label: 'Internal Governance', href: '/about/internal-governance', sections: [] },
+];
 
 // ─── Leadership data ──────────────────────────────────────────────────────────
 // videoUrl: set to an actual local /videos/… or external URL when the asset is
@@ -307,6 +317,11 @@ export default function InternalGovernancePageView({ content }: { content: Recor
 
       <AboutQuickNav active="/about/internal-governance" />
 
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-8 pl-6">
+          <SectionSideNav items={ABOUT_NAV} active="/about/internal-governance" label="About Navigation" />
+        </div>
+        <div className="flex-1 min-w-0">
       <section className="bg-[#f7f5f0] py-8 md:py-20">
         <div className="w-full px-6 md:px-10 lg:px-12">
           <div className="mb-4">
@@ -339,6 +354,8 @@ export default function InternalGovernancePageView({ content }: { content: Recor
           </LeaderScrollStack>
         </div>
       </section>
+        </div>
+      </div>
     </>
   );
 }

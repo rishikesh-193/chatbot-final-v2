@@ -5,6 +5,18 @@ import MLRITStory from '@/components/MLRITStory';
 import WhyMLRITSections from './WhyMLRITSections';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
+import SectionSideNav from '@/components/SectionSideNav';
+
+const ADMISSIONS_NAV = [
+  { label: 'Overview', href: '/admissions', sections: [] },
+  { label: 'Why MLRIT', href: '/admissions/why-mlrit', sections: [] },
+  { label: 'How to Apply', href: '/admissions/how-to-apply', sections: [] },
+  { label: 'Eligibility', href: '/admissions/eligibility', sections: [] },
+  { label: 'Counselling', href: '/admissions/counselling', sections: [{ id: 'process', label: 'Admission Process' }, { id: 'schedule', label: 'Counselling Schedule' }, { id: 'documents', label: 'Documents' }, { id: 'cutoff', label: 'Cutoff Ranks' }, { id: 'instructions', label: 'Instructions' }, { id: 'bcategory', label: 'B-Category' }] },
+  { label: 'Fee Structure', href: '/admissions/fees', sections: [{ id: 'fees', label: 'Fee Structure' }, { id: 'other', label: 'Other Fees' }] },
+  { label: 'Scholarships', href: '/admissions/scholarships', sections: [] },
+  { label: 'Support', href: '/admissions/support', sections: [] },
+];
 
 export const metadata: Metadata = {
   title: 'Why MLRIT | Campus Life, Careers, Safety and Opportunities',
@@ -38,6 +50,12 @@ export default async function WhyMLRITPage() {
       />
       <AdmissionsQuickNav active="/admissions/why-mlrit" />
 
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-8 pl-6">
+          <SectionSideNav items={ADMISSIONS_NAV} active="/admissions/why-mlrit" label="Admissions Navigation" />
+        </div>
+        <div className="flex-1 min-w-0">
+
       {/* Compact intro bridge */}
       <section className="bg-[#f7f5f0] py-8 md:py-20 border-b border-border">
         <div className="max-w-[860px] mx-auto px-6 md:px-12 lg:px-20 text-center">
@@ -62,6 +80,8 @@ export default async function WhyMLRITPage() {
 
       {/* ── All interactive story sections (client boundary) ─────── */}
       <WhyMLRITSections />
+        </div>
+      </div>
     </>
   );
 }

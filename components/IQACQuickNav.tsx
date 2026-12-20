@@ -32,8 +32,8 @@ export default function IQACQuickNav({ active }: { active: string }) {
 
   return (
     <nav
-      className={`relative bg-white/95 backdrop-blur-md border-b border-border sticky top-[var(--subnav-top)] z-30 transition-[top,transform] duration-300 ease-out-quart lg:translate-y-0 ${
-        hidden ? 'lg:-translate-y-full' : 'translate-y-0'
+      className={`relative bg-white/95 backdrop-blur-md border-b border-border sticky top-[var(--subnav-top)] z-30 transition-[top,transform] duration-300 ease-out-quart lg:hidden ${
+        hidden ? '-translate-y-full' : 'translate-y-0'
       }`}
       aria-label="IQAC sub-navigation"
     >
@@ -64,31 +64,7 @@ export default function IQACQuickNav({ active }: { active: string }) {
           </div>
         )}
 
-        <div className="hidden lg:flex items-center gap-1 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-          {IQAC_NAV.map((l) => {
-            const isActive = l.href === active;
-            return (
-              <Link
-                key={l.href}
-                href={l.href}
-                aria-current={isActive ? 'page' : undefined}
-                className={`group relative shrink-0 px-4 py-4 font-sans text-[0.9rem] whitespace-nowrap transition-all duration-300 ${
-                  isActive ? 'text-primary font-bold' : 'text-muted hover:text-foreground font-medium'
-                }`}
-              >
-                <span className="relative z-10 inline-flex items-center gap-2">
-                  {l.label}
-                </span>
-                <span
-                  aria-hidden
-                  className={`absolute left-3 right-3 bottom-0 h-[3px] rounded-full transition-all duration-300 ${
-                    isActive ? 'bg-primary opacity-100' : 'bg-primary opacity-0 group-hover:opacity-40'
-                  }`}
-                />
-              </Link>
-            );
-          })}
-        </div>
+        {/* Desktop tab bar removed — replaced by SectionSideNav in each page layout */}
       </div>
     </nav>
   );

@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import ExaminationsHero from '@/components/ExaminationsHero';
 import ExaminationsQuickNav from '@/components/ExaminationsQuickNav';
 import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
+import { EXAMS_NAV } from '@/lib/examinations';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 
@@ -245,9 +246,6 @@ function YearSection({ group, badge, badgeClass }: {
   );
 }
 
-const NAV_ITEMS = [
-  { id: 'pyqs', label: 'PYQs' },
-];
 
 /* ── Page ────────────────────────────────────────────────────────── */
 export default async function PYQsPage() {
@@ -268,12 +266,10 @@ export default async function PYQsPage() {
       />
       <ExaminationsQuickNav active="/examinations/pyqs" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={EXAMS_NAV.map(item => ({ label: item.label, href: item.href, sections: item.sections ?? [] }))} active="/examinations/pyqs" label="Examinations Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       <section id="pyqs" className="bg-white py-8 md:py-14">

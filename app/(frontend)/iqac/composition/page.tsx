@@ -3,7 +3,18 @@ import PageHeader from '@/components/PageHeader';
 import { Section, H2, Lede } from '@/components/PageSection';
 import Reveal from '@/components/motion/Reveal';
 import IQACQuickNav from '@/components/IQACQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
 import { IQAC_COMPOSITION, IQAC_COMPOSITION_INTRO } from '@/lib/iqac-content';
+
+const IQAC_NAV = [
+  { label: 'Overview', href: '/iqac', sections: [{ id: 'about', label: 'About IQAC' }, { id: 'vision-mission', label: 'Vision & Mission' }, { id: 'quality-policy', label: 'Quality Policy' }, { id: 'functions', label: 'Functions' }] },
+  { label: 'IQAC Composition', href: '/iqac/composition', sections: [] },
+  { label: 'Best Practices', href: '/iqac/best-practices', sections: [] },
+  { label: 'Distinctiveness', href: '/iqac/distinctiveness', sections: [] },
+  { label: 'Reports', href: '/iqac/reports', sections: [] },
+  { label: 'Feedback & SSS', href: '/iqac/feedback', sections: [] },
+  { label: 'Contact Us', href: '/iqac/contact', sections: [] },
+];
 
 export const metadata: Metadata = {
   title: 'IQAC Composition — IQAC — MLRIT',
@@ -27,6 +38,11 @@ export default function CompositionPage() {
       />
       <IQACQuickNav active="/iqac/composition" />
 
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-8 pl-6">
+          <SectionSideNav items={IQAC_NAV} active="/iqac/composition" label="Navigation" />
+        </div>
+        <div className="flex-1 min-w-0">
       <Section compact>
         <H2 italic="">IQAC Composition</H2>
         <Lede>{IQAC_COMPOSITION_INTRO}</Lede>
@@ -66,6 +82,8 @@ export default function CompositionPage() {
           </div>
         </Reveal>
       </Section>
+        </div>
+      </div>
     </>
   );
 }

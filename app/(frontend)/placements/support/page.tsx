@@ -6,8 +6,8 @@ import PageHeader from '@/components/PageHeader';
 import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import Reveal from '@/components/motion/Reveal';
-import { PLACEMENT_CONTACTS } from '@/lib/placements';
-import SideQuickNav from '@/components/SideQuickNav';
+import { PLACEMENT_CONTACTS, PLACEMENTS_NAV } from '@/lib/placements';
+import SectionSideNav from '@/components/SectionSideNav';
 
 export const metadata: Metadata = {
   title: 'Reach Placements At MLRIT — Training & Placement Cell',
@@ -20,9 +20,6 @@ const gradientText: React.CSSProperties = {
   WebkitTextFillColor: 'transparent', color: 'transparent',
 };
 
-const NAV_ITEMS = [
-  { id: 'support', label: 'Contact T&P' },
-];
 
 export const revalidate = 60;
 
@@ -47,12 +44,10 @@ export default async function PlacementsSupportPage() {
       />
       <PlacementsQuickNav active="/placements/support" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={PLACEMENTS_NAV.map(item => ({ ...item, sections: [] }))} active="/placements/support" label="Placements Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       {/* Contact cards */}

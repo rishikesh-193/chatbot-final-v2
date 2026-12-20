@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import PageHeader from '@/components/PageHeader';
 import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
 import AboutQuickNav from '@/components/AboutQuickNav';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
@@ -21,9 +21,13 @@ const gradientText: React.CSSProperties = {
   color: 'transparent',
 };
 
-const NAV_ITEMS = [
-  { id: 'story',   label: 'Our Story'   },
-  { id: 'pillars', label: 'Six Pillars' },
+const ABOUT_NAV = [
+  { label: 'Overview', href: '/about', sections: [{ id: 'story', label: 'Our Story' }, { id: 'pillars', label: 'Six Pillars' }] },
+  { label: 'Vision & Mission', href: '/about/vision-mission/vision-mission', sections: [{ id: 'vision', label: 'Vision' }, { id: 'mission', label: 'Mission' }, { id: 'values', label: 'Core Values' }] },
+  { label: 'Legacy', href: '/about/legacy', sections: [] },
+  { label: 'Timeline', href: '/about/timeline', sections: [] },
+  { label: 'Rankings & Awards', href: '/about/rankings-awards', sections: [{ id: 'stats', label: 'Accreditations' }, { id: 'awards', label: 'Awards' }] },
+  { label: 'Internal Governance', href: '/about/internal-governance', sections: [] },
 ];
 
 const PILLARS = [
@@ -71,12 +75,10 @@ export default async function AboutPage() {
       {/* Quick nav — shared component with premium styling */}
       <AboutQuickNav active="/about" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-8 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-8 pl-6">
+          <SectionSideNav items={ABOUT_NAV} active="/about" label="About Navigation" />
+        </div>
 
         <div className="flex-1 min-w-0">
 

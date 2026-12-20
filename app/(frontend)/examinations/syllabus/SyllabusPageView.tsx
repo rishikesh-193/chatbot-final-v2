@@ -5,7 +5,8 @@ import { asText } from '@/lib/content/sections';import { useState, useMemo } fro
 import ExaminationsHero from '@/components/ExaminationsHero';
 import ExaminationsQuickNav from '@/components/ExaminationsQuickNav';
 import { SYLLABUS_DATA, getSyllabusCourses, type SyllabusCourse } from '@/lib/syllabus-data';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
+import { EXAMS_NAV } from '@/lib/examinations';
 
 // ── Config ─────────────────────────────────────────────────────────
 const DEPARTMENTS: { key: string; label: string; short: string }[] = [
@@ -103,9 +104,6 @@ function CourseRow({ course }: { course: SyllabusCourse }) {
   );
 }
 
-const NAV_ITEMS = [
-  { id: 'syllabus', label: 'Syllabus' },
-];
 
 // ── Page ───────────────────────────────────────────────────────────
 export default function SyllabusPageView({ content }: { content: Record<string, unknown> }) {
@@ -142,12 +140,10 @@ export default function SyllabusPageView({ content }: { content: Record<string, 
       />
       <ExaminationsQuickNav active="/examinations/syllabus" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={EXAMS_NAV.map(item => ({ label: item.label, href: item.href, sections: item.sections ?? [] }))} active="/examinations/syllabus" label="Examinations Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       <section id="syllabus" className="bg-white py-8 md:py-20">

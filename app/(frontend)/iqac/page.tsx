@@ -3,7 +3,7 @@ import PageHeader from '@/components/PageHeader';
 import { Section, H2 } from '@/components/PageSection';
 import Reveal from '@/components/motion/Reveal';
 import IQACQuickNav from '@/components/IQACQuickNav';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
 import {
   IQAC_OVERVIEW,
   IQAC_MOTTO,
@@ -18,11 +18,14 @@ export const metadata: Metadata = {
   description: 'Internal Quality Assurance Cell of MLR Institute of Technology — fostering a culture of quality, innovation, and continuous improvement.',
 };
 
-const NAV_ITEMS = [
-  { id: 'about', label: 'About IQAC' },
-  { id: 'vision-mission', label: 'Vision & Mission' },
-  { id: 'quality-policy', label: 'Quality Policy' },
-  { id: 'functions', label: 'Functions' },
+const IQAC_NAV = [
+  { label: 'Overview', href: '/iqac', sections: [{ id: 'about', label: 'About IQAC' }, { id: 'vision-mission', label: 'Vision & Mission' }, { id: 'quality-policy', label: 'Quality Policy' }, { id: 'functions', label: 'Functions' }] },
+  { label: 'IQAC Composition', href: '/iqac/composition', sections: [] },
+  { label: 'Best Practices', href: '/iqac/best-practices', sections: [] },
+  { label: 'Distinctiveness', href: '/iqac/distinctiveness', sections: [] },
+  { label: 'Reports', href: '/iqac/reports', sections: [] },
+  { label: 'Feedback & SSS', href: '/iqac/feedback', sections: [] },
+  { label: 'Contact Us', href: '/iqac/contact', sections: [] },
 ];
 
 export default function IQACPage() {
@@ -38,12 +41,10 @@ export default function IQACPage() {
       />
       <IQACQuickNav active="/iqac" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={IQAC_NAV} active="/iqac" label="Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
           <Section compact id="about">

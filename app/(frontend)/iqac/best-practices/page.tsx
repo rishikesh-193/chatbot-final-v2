@@ -3,7 +3,18 @@ import PageHeader from '@/components/PageHeader';
 import { Section, H2 } from '@/components/PageSection';
 import Reveal from '@/components/motion/Reveal';
 import IQACQuickNav from '@/components/IQACQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
 import { IQAC_BEST_PRACTICES } from '@/lib/iqac-content';
+
+const IQAC_NAV = [
+  { label: 'Overview', href: '/iqac', sections: [{ id: 'about', label: 'About IQAC' }, { id: 'vision-mission', label: 'Vision & Mission' }, { id: 'quality-policy', label: 'Quality Policy' }, { id: 'functions', label: 'Functions' }] },
+  { label: 'IQAC Composition', href: '/iqac/composition', sections: [] },
+  { label: 'Best Practices', href: '/iqac/best-practices', sections: [] },
+  { label: 'Distinctiveness', href: '/iqac/distinctiveness', sections: [] },
+  { label: 'Reports', href: '/iqac/reports', sections: [] },
+  { label: 'Feedback & SSS', href: '/iqac/feedback', sections: [] },
+  { label: 'Contact Us', href: '/iqac/contact', sections: [] },
+];
 
 export const metadata: Metadata = { title: 'Best Practices — IQAC — MLRIT' };
 
@@ -20,6 +31,11 @@ export default function BestPracticesPage() {
       />
       <IQACQuickNav active="/iqac/best-practices" />
 
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-8 pl-6">
+          <SectionSideNav items={IQAC_NAV} active="/iqac/best-practices" label="Navigation" />
+        </div>
+        <div className="flex-1 min-w-0">
       <Section compact>
         <H2 italic="">Best Practices</H2>
         <div className="mt-4 md:mt-6 grid gap-4 md:gap-5 max-w-[960px]">
@@ -39,6 +55,8 @@ export default function BestPracticesPage() {
           ))}
         </div>
       </Section>
+        </div>
+      </div>
     </>
   );
 }

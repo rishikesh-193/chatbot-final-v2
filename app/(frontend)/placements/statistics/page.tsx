@@ -7,7 +7,8 @@ import PageHeader from '@/components/PageHeader';
 import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import PlacementTrackRecord from '@/components/placements/PlacementTrackRecord';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
+import { PLACEMENTS_NAV } from '@/lib/placements';
 import {
   PLACEMENT_HIGHLIGHTS,
   INFRASTRUCTURE_LIST,
@@ -20,9 +21,6 @@ const gradientText: React.CSSProperties = {
   WebkitTextFillColor: 'transparent', color: 'transparent',
 };
 
-const NAV_ITEMS = [
-  { id: 'statistics', label: 'Statistics' },
-];
 
 export const revalidate = 60;
 
@@ -57,12 +55,10 @@ export default async function PlacementsStatisticsPage() {
       />
       <PlacementsQuickNav active="/placements/statistics" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={[{ id: 'statistics', label: copy('navLabel', 'Statistics') }]} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={PLACEMENTS_NAV.map(item => ({ ...item, sections: [] }))} active="/placements/statistics" label="Placements Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       {/* Headline stats */}

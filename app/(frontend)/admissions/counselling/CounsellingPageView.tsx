@@ -4,7 +4,7 @@
 import { asText } from '@/lib/content/sections';import { useState } from 'react';
 import PageHeader from '@/components/PageHeader';
 import Reveal from '@/components/motion/Reveal';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
 import AdmissionsQuickNav from '@/components/AdmissionsQuickNav';
 
 // ── Cutoff PDF Download Card ────────────────────────────────────────────────
@@ -168,13 +168,15 @@ const INSTRUCTIONS = [
   'Ragging is strictly prohibited on campus. A signed anti-ragging undertaking is mandatory at the time of admission.',
 ];
 
-const NAV_ITEMS = [
-  { id: 'process',     label: 'Admission Process'    },
-  { id: 'schedule',    label: 'Counselling Schedule' },
-  { id: 'documents',   label: 'Documents'            },
-  { id: 'cutoff',      label: 'Cutoff Ranks'         },
-  { id: 'instructions',label: 'Instructions'         },
-  { id: 'bcategory',   label: 'B-Category'           },
+const ADMISSIONS_NAV = [
+  { label: 'Overview', href: '/admissions', sections: [] },
+  { label: 'Why MLRIT', href: '/admissions/why-mlrit', sections: [] },
+  { label: 'How to Apply', href: '/admissions/how-to-apply', sections: [] },
+  { label: 'Eligibility', href: '/admissions/eligibility', sections: [] },
+  { label: 'Counselling', href: '/admissions/counselling', sections: [{ id: 'process', label: 'Admission Process' }, { id: 'schedule', label: 'Counselling Schedule' }, { id: 'documents', label: 'Documents' }, { id: 'cutoff', label: 'Cutoff Ranks' }, { id: 'instructions', label: 'Instructions' }, { id: 'bcategory', label: 'B-Category' }] },
+  { label: 'Fee Structure', href: '/admissions/fees', sections: [{ id: 'fees', label: 'Fee Structure' }, { id: 'other', label: 'Other Fees' }] },
+  { label: 'Scholarships', href: '/admissions/scholarships', sections: [] },
+  { label: 'Support', href: '/admissions/support', sections: [] },
 ];
 
 type SectionId = string | null;
@@ -263,12 +265,10 @@ export default function CounsellingPageView({ content }: { content: Record<strin
       <AdmissionsQuickNav active="/admissions/counselling" />
 
       <div className="bg-warm-light min-h-screen">
-        <div className="lg:flex lg:gap-0 items-start">
-          <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-            <div className="pt-12 pl-6">
-              <SideQuickNav items={NAV_ITEMS} />
-            </div>
-          </aside>
+        <div className="lg:flex lg:gap-6 items-start">
+          <div className="pt-12 pl-6">
+            <SectionSideNav items={ADMISSIONS_NAV} active="/admissions/counselling" label="Admissions Navigation" />
+          </div>
           <div className="flex-1 min-w-0 py-10 md:py-14">
             <div className="max-w-[960px] mx-auto px-6 md:px-12 lg:px-20 flex flex-col gap-10 md:gap-16">
 

@@ -3,7 +3,8 @@ import ExaminationsHero from '@/components/ExaminationsHero';
 import ExaminationsQuickNav from '@/components/ExaminationsQuickNav';
 import Reveal from '@/components/motion/Reveal';
 import DocActions from '@/components/examinations/DocActions';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
+import { EXAMS_NAV } from '@/lib/examinations';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 
@@ -20,9 +21,6 @@ const USE_CASES = [
   { title: 'Background Checks', desc: 'Third-party screening agencies conducting education background checks.' },
 ];
 
-const NAV_ITEMS = [
-  { id: 'student-verifications', label: 'Student Verifications' },
-];
 
 export default async function StudentVerificationsPage() {
   const row = await getSection('examinations', 'student-verifications').catch(() => null);
@@ -42,12 +40,10 @@ export default async function StudentVerificationsPage() {
       />
       <ExaminationsQuickNav active="/examinations/student-verifications" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={EXAMS_NAV.map(item => ({ label: item.label, href: item.href, sections: item.sections ?? [] }))} active="/examinations/student-verifications" label="Examinations Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       <section id="student-verifications" className="bg-warm-light py-8 md:py-14">

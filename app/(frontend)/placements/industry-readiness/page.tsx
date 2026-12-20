@@ -3,8 +3,8 @@ import Reveal from '@/components/motion/Reveal';
 import PageHeader from '@/components/PageHeader';
 import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
-import { READINESS_MODULES, BRANCH_CURRICULA } from '@/lib/placements';
-import SideQuickNav from '@/components/SideQuickNav';
+import { READINESS_MODULES, BRANCH_CURRICULA, PLACEMENTS_NAV } from '@/lib/placements';
+import SectionSideNav from '@/components/SectionSideNav';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 
@@ -14,9 +14,6 @@ const gradientText: React.CSSProperties = {
   WebkitTextFillColor: 'transparent', color: 'transparent',
 };
 
-const NAV_ITEMS = [
-  { id: 'industry-readiness', label: 'Industry Readiness' },
-];
 
 export default async function IndustryReadinessPage() {
   const row = await getSection('placements', 'industry-readiness').catch(() => null);
@@ -35,12 +32,10 @@ export default async function IndustryReadinessPage() {
       />
       <PlacementsQuickNav active="/placements/industry-readiness" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={PLACEMENTS_NAV.map(item => ({ ...item, sections: [] }))} active="/placements/industry-readiness" label="Placements Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       {/* Training programme modules */}

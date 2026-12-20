@@ -7,7 +7,8 @@ import PageHeader from '@/components/PageHeader';
 import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
 import { usePathname } from 'next/navigation';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
+import { PLACEMENTS_NAV } from '@/lib/placements';
 
 const gradientText: React.CSSProperties = {
   backgroundImage: 'linear-gradient(180deg, var(--foreground) 0%, var(--primary) 115%)',
@@ -15,9 +16,6 @@ const gradientText: React.CSSProperties = {
   WebkitTextFillColor: 'transparent', color: 'transparent',
 };
 
-const NAV_ITEMS = [
-  { id: 'alumni', label: 'Alumni' },
-];
 
 export default function PlacementsAlumniPageView({ content }: { content: Record<string, unknown> }) {
   const copy = (key: string, fallback: string) => asText(content[key], fallback);
@@ -35,12 +33,10 @@ export default function PlacementsAlumniPageView({ content }: { content: Record<
       />
       <PlacementsQuickNav active={pathname} />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={PLACEMENTS_NAV.map(item => ({ ...item, sections: [] }))} active="/placements/alumni" label="Placements Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       {/* Re-Member section */}

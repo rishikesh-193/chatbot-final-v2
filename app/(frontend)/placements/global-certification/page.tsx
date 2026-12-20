@@ -3,8 +3,8 @@ import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
 import PageHeader from '@/components/PageHeader';
 import PlacementHeadContact from '@/components/placements/PlacementHeadContact';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
-import { CERTIFICATIONS } from '@/lib/placements';
-import SideQuickNav from '@/components/SideQuickNav';
+import { CERTIFICATIONS, PLACEMENTS_NAV } from '@/lib/placements';
+import SectionSideNav from '@/components/SectionSideNav';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 
@@ -22,9 +22,6 @@ const OTHER_CERTS = CERTIFICATIONS.filter(
   (c) => c.studentsCount === undefined && c.id !== 'sap' && c.id !== 'servicenow',
 );
 
-const NAV_ITEMS = [
-  { id: 'global-certification', label: 'Global Certifications' },
-];
 
 export default async function GlobalCertificationPage() {
   const row = await getSection('placements', 'global-certification').catch(() => null);
@@ -43,12 +40,10 @@ export default async function GlobalCertificationPage() {
       />
       <PlacementsQuickNav active="/placements/global-certification" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={PLACEMENTS_NAV.map(item => ({ ...item, sections: [] }))} active="/placements/global-certification" label="Placements Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       {/* Featured verified certifications */}

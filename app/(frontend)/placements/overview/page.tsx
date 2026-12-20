@@ -3,7 +3,8 @@ import Link from 'next/link';
 import Reveal, { Stagger, StaggerItem } from '@/components/motion/Reveal';
 import { PLACEMENT_HIGHLIGHTS, PLACEMENT_OVERVIEW } from '@/lib/placements';
 import PlacementsQuickNav from '@/components/PlacementsQuickNav';
-import SideQuickNav from '@/components/SideQuickNav';
+import SectionSideNav from '@/components/SectionSideNav';
+import { PLACEMENTS_NAV } from '@/lib/placements';
 import { getSection } from '@/lib/content/client';
 import { asText } from '@/lib/content/sections';
 
@@ -54,9 +55,6 @@ const EXPLORE = [
   { href: '/placements/support',              label: 'Reach the T&P Cell',    desc: 'Recruiter enquiries, campus drive requests and corporate connect.',       tone: 'green'  },
 ];
 
-const NAV_ITEMS = [
-  { id: 'overview', label: 'Overview' },
-];
 
 export default async function PlacementsOverviewPage() {
   const row = await getSection('placements', 'overview').catch(() => null);
@@ -66,12 +64,10 @@ export default async function PlacementsOverviewPage() {
     <>
       <PlacementsQuickNav active="/placements/overview" />
 
-      <div className="lg:flex lg:gap-0 items-start">
-        <aside className="hidden lg:block lg:w-56 shrink-0 self-start sticky top-28">
-          <div className="pt-12 pl-6">
-            <SideQuickNav items={NAV_ITEMS} />
-          </div>
-        </aside>
+      <div className="lg:flex lg:gap-6 items-start">
+        <div className="pt-12 pl-6">
+          <SectionSideNav items={PLACEMENTS_NAV.map(item => ({ ...item, sections: [] }))} active="/placements/overview" label="Placements Navigation" />
+        </div>
         <div className="flex-1 min-w-0">
 
       {/* Editorial intro — drop cap + pull quote */}

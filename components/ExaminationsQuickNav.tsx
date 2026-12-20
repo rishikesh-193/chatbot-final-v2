@@ -58,8 +58,8 @@ export default function ExaminationsQuickNav({ active }: { active: string }) {
 
   return (
     <nav
-      className={`relative bg-white/95 backdrop-blur-md border-b border-border sticky top-[var(--subnav-top)] z-30 transition-[top,transform] duration-300 ease-out-quart lg:translate-y-0 ${
-        hidden ? 'lg:-translate-y-full' : 'translate-y-0'
+      className={`relative bg-white/95 backdrop-blur-md border-b border-border sticky top-[var(--subnav-top)] z-30 transition-[top,transform] duration-300 ease-out-quart lg:hidden ${
+        hidden ? '-translate-y-full' : 'translate-y-0'
       }`}
       aria-label="Examinations sections"
     >
@@ -93,62 +93,7 @@ export default function ExaminationsQuickNav({ active }: { active: string }) {
           </div>
         )}
 
-        {/* Desktop scroll strip with arrows */}
-        <button
-          onClick={scrollLeft}
-          aria-label="Scroll tabs left"
-          className={`hidden lg:flex absolute left-0 top-0 bottom-0 z-10 items-center pl-1 pr-3
-            bg-gradient-to-r from-white via-white/90 to-transparent
-            text-muted hover:text-foreground transition-all duration-200
-            ${canScrollLeft ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-        >
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
-            <path d="M11 5l-4 4 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-        </button>
-
-        <div
-          ref={scrollRef}
-          className="hidden lg:flex items-center gap-1 overflow-x-auto"
-          style={{ scrollbarWidth: 'none', scrollBehavior: 'smooth' }}
-        >
-          {EXAMS_NAV.map((item) => {
-            const activeHere = isActive(item);
-            return (
-              <Link
-                key={item.href}
-                href={itemHref(item)}
-                aria-current={activeHere ? 'page' : undefined}
-                className={`group relative shrink-0 px-4 py-4 font-sans text-[0.9rem] whitespace-nowrap transition-all duration-300 ${
-                  activeHere ? 'text-primary font-bold' : 'text-muted hover:text-foreground font-medium'
-                }`}
-              >
-                <span className="relative z-10 inline-flex items-center gap-2">
-                  {item.label}
-                </span>
-                <span
-                  aria-hidden
-                  className={`absolute left-3 right-3 bottom-0 h-[3px] rounded-full transition-all duration-300 ${
-                    activeHere ? 'bg-primary opacity-100' : 'bg-primary opacity-0 group-hover:opacity-40'
-                  }`}
-                />
-              </Link>
-            );
-          })}
-        </div>
-
-        <button
-          onClick={scrollRight}
-          aria-label="Scroll tabs right"
-          className={`hidden lg:flex absolute right-0 top-0 bottom-0 z-10 items-center pr-1 pl-3
-            bg-gradient-to-l from-white via-white/90 to-transparent
-            text-muted hover:text-foreground transition-all duration-200
-            ${canScrollRight ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-        >
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
-            <path d="M7 5l4 4-4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-        </button>
+        {/* Desktop tab bar removed — replaced by SectionSideNav in each page layout */}
       </div>
     </nav>
   );
