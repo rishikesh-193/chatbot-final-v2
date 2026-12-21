@@ -236,12 +236,12 @@ export default function DepartmentDetail({ department: d, faculty }: Props) {
                 Back
               </button>
               <span className="text-border select-none">·</span>
-              <a href="/" title="Go to Home" className="flex items-center gap-1 text-[0.72rem] font-medium text-muted hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-neutral-100">
+              <Link href="/" title="Go to Home" className="flex items-center gap-1 text-[0.72rem] font-medium text-muted hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-neutral-100">
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
                   <path d="M1.5 5.5L6 1.5L10.5 5.5V10.5H7.5V7.5H4.5V10.5H1.5V5.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
                 </svg>
                 Home
-              </a>
+              </Link>
             </div>
             <p className="font-mono text-[0.6rem] font-extrabold tracking-[0.22em] uppercase text-secondary mb-3 px-1">
               Navigation
