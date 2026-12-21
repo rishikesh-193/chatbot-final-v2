@@ -263,14 +263,18 @@ export default function SuccessStories(props: SuccessStoriesProps) {
             {/* Same treatment as "and Approvals." in Achievements: Playfair
                 italic, dark ink fading to brand orange at the baseline. */}
             <span
-              className="block mt-1 md:mt-2 pb-[0.08em] font-sans font-black"
+              className="block mt-1 md:mt-2 pb-[0.08em] font-display italic font-medium"
               style={{
                 backgroundImage: 'linear-gradient(180deg, var(--foreground) 0%, var(--primary) 115%)',
                 WebkitBackgroundClip: 'text', backgroundClip: 'text',
                 WebkitTextFillColor: 'transparent', color: 'transparent',
               }}
             >
-              {headingAccentText}
+              {headingAccentText.split('J').flatMap((part, i, arr) =>
+                i < arr.length - 1
+                  ? [part, <span key={i} className="font-sans not-italic">J</span>]
+                  : [part]
+              )}
             </span>
           </h2>
           <p className="mt-6 mx-auto max-w-[620px] text-muted leading-[1.7] text-[0.98rem] md:text-[1.02rem]">
