@@ -263,7 +263,7 @@ export default function SuccessStories(props: SuccessStoriesProps) {
             {/* Same treatment as "and Approvals." in Achievements: Playfair
                 italic, dark ink fading to brand orange at the baseline. */}
             <span
-              className="block mt-1 md:mt-2 pb-[0.08em] font-display italic font-medium"
+              className="block mt-1 md:mt-2 pb-[0.08em] font-sans font-black"
               style={{
                 backgroundImage: 'linear-gradient(180deg, var(--foreground) 0%, var(--primary) 115%)',
                 WebkitBackgroundClip: 'text', backgroundClip: 'text',
