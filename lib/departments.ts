@@ -45,7 +45,7 @@ export const DEPARTMENTS: Department[] = [
       { id: 'PEO2', text: 'Pursue advanced studies and lifelong learning in computing.' },
       { id: 'PEO3', text: 'Contribute to society as ethical, collaborative technologists.' },
     ],
-    hod: { name: 'Dr. Ajmeera Kiran', title: 'Professor & Head of Department, CSE' },
+    hod: { name: 'Dr. N. Prameela', title: 'Associate Professor & Head of Department, CSE' },
     reels: [
       {
         reelUrl: 'https://www.instagram.com/reel/DWdgy0xDGvL/',
@@ -74,7 +74,7 @@ export const DEPARTMENTS: Department[] = [
       { id: 'PEO2', text: 'Translate domain problems into data-driven solutions.' },
       { id: 'PEO3', text: 'Apply data ethics responsibly across applications.' },
     ],
-    hod: { name: 'Dr. P. Subhashini', title: 'Professor & Head of Department' },
+    hod: { name: 'Dr. Sridhar Mourya', title: 'Associate Professor & Head of Department, CSE-DS' },
     reels: [
       {
         reelUrl: 'https://www.instagram.com/reel/DWdgy0xDGvL/',
@@ -103,7 +103,7 @@ export const DEPARTMENTS: Department[] = [
       { id: 'PEO2', text: 'Advance through M.Tech and PhD programmes globally.' },
       { id: 'PEO3', text: 'Build AI systems responsibly with fairness and explainability.' },
     ],
-    hod: { name: 'Dr. K Shiva Krishna', title: 'Head of Department, CSE (AI & ML)' },
+    hod: { name: 'Dr. Sivakrishna', title: 'Associate Professor & Head of Department, CSE (AI & ML)' },
     reels: [
       {
         reelUrl: 'https://www.instagram.com/reel/DWdgy0xDGvL/',
@@ -201,7 +201,7 @@ export const DEPARTMENTS: Department[] = [
       { id: 'PEO2', text: 'Pursue postgraduate study and research.' },
       { id: 'PEO3', text: 'Champion sustainable energy and ethical engineering.' },
     ],
-    hod: { name: 'Prof. Ashok Kumar Cheeli', title: 'Professor & Head of Department' },
+    hod: { name: 'Dr. T. Bhargava Ramu', title: 'Associate Professor & Head of Department, EEE' },
     reels: [
       {
         reelUrl: 'https://www.instagram.com/reel/CixMnEPPIm9/',
@@ -230,7 +230,7 @@ export const DEPARTMENTS: Department[] = [
       { id: 'PEO2', text: 'Pursue postgraduate study and research in mechanical sciences.' },
       { id: 'PEO3', text: 'Innovate as entrepreneurs in product design and rapid prototyping.' },
     ],
-    hod: { name: 'Dr. J. Krishnaraj', title: 'Professor & Head of Department' },
+    hod: { name: 'Dr. N. Anuradha', title: 'Associate Professor & Head of Department, MECH' },
     reels: [
       {
         reelUrl: 'https://www.instagram.com/reel/C81FPqwNwv7/',
@@ -259,7 +259,7 @@ export const DEPARTMENTS: Department[] = [
       { id: 'PEO2', text: 'Pursue M.Tech and PhD in aerospace sciences.' },
       { id: 'PEO3', text: 'Innovate in the unmanned systems and space economy.' },
     ],
-    hod: { name: 'Algam Sai Kumar', title: 'Head of Department, Aeronautical Engineering' },
+    hod: { name: 'Mr. A. Sai Kumar', title: 'Assistant Professor & Head of Department, Aeronautical Engineering' },
     reels: [
       {
         reelUrl: 'https://www.instagram.com/reel/DGK1OMGyIop/',
@@ -319,7 +319,7 @@ export const DEPARTMENTS: Department[] = [
       { id: 'PEO2', text: 'Develop critical thinking, practical application skills and effective communication across disciplines.' },
       { id: 'PEO3', text: 'Prepare students to transition confidently into their chosen engineering specialisation.' },
     ],
-    hod: { name: 'Dr. Ch. Achi Reddy', title: 'Professor & Head, Department of Humanities and Sciences' },
+    hod: { name: 'Dr. M. Vijaya Bhaskar Reddy', title: 'Professor & Head, Department of Humanities and Sciences' },
     reels: [
       {
         reelUrl: 'https://www.instagram.com/reel/DWdgy0xDGvL/',
