@@ -272,7 +272,7 @@ export default function SuccessStories(props: SuccessStoriesProps) {
             >
               {headingAccentText.split('J').flatMap((part, i, arr) =>
                 i < arr.length - 1
-                  ? [part, <span key={i} className="font-sans not-italic">J</span>]
+                  ? [part, <span key={i} style={{ fontFamily: 'var(--font-manrope), ui-sans-serif, system-ui, sans-serif', fontStyle: 'normal' }}>J</span>]
                   : [part]
               )}
             </span>
