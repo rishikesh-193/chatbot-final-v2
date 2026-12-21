@@ -61,9 +61,9 @@ export const IQAC_COMPOSITION: CompositionGroup[] = [
   {
     heading: 'Senior Administrative Officers',
     rows: [
+      m('Dr. D.B.K. Kamesh', 'Dean, Academics'),
       m('Dr. P Subhashini', 'Dean, Teaching & Learning Centre'),
       m('Dr. K Sai Prasad', 'Dean, Information & Communications Technology'),
-      m('Dr. Ch. Achi Reddy', 'Dean, Admissions'),
       m('Dr. T Arun Kumar', 'Dean, Research & Development'),
       m('Dr. Ajmeera Kiran', 'Dean, Innovation & Entrepreneurship'),
       m('Dr. P Pramod Kumar', 'Dean, Human Resources'),
@@ -77,10 +77,10 @@ export const IQAC_COMPOSITION: CompositionGroup[] = [
       m('Dr. N Prameela', 'HoD, Computer Science & Engineering – Wing 2'),
       m('Dr. K Sivakrishna', 'HoD, Computer Science & Engineering - AIML'),
       m('Dr. Sridhar Mourya', 'HoD, Computer Science & Engineering – DS'),
-      m('Dr. R Arvind Singh', 'Professor of Eminence, Aeronautical Engineering'),
+      m('Mr. A. Sai Kumar', 'HoD, Aeronautical Engineering'),
       m('Dr. N Anuradha', 'HoD, Mechanical Engineering'),
       m('Dr. V Thrimurthulu', 'HoD, Electronics & Communication Engineering'),
-      m('Dr. Ramesh', 'HoD, Electrical & Electronics Engineering'),
+      m('Dr. T. Bhargava Ramu', 'HoD, Electrical & Electronics Engineering'),
       m('Dr. T Shanmugapriya', 'HoD, Master of Business Administration'),
     ],
   },
