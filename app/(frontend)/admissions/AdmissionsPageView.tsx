@@ -361,7 +361,7 @@ export default function AdmissionsPageView({ content }: { content: Record<string
                 <img
                   src="/images/campus/campus-building-front.png"
                   alt="MLRIT Campus"
-                  className="absolute inset-0 w-full h-full object-cover"
+                  className="absolute inset-0 w-full h-full object-cover object-top"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
                 <div className="absolute bottom-6 left-6 right-6">
