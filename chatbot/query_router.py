@@ -368,7 +368,39 @@ GENERAL_INFO_KEYWORDS = [
     "governance",
     "statutory bodies",
     "management",
+    "governor",
+    "dhiren",
+    "dhiren reddy",
+    "anushreya",
+    "anushreya reddy",
+    "mamtha",
+    "mamtha reddy",
+    "mamata",
+    "mamata reddy",
     "kmr educational society",
+    "safe",
+    "safety",
+    "security",
+    "secure",
+    "cctv",
+    "warden",
+    "helpline",
+    "career",
+    "growth",
+    "career growth",
+    "skills",
+    "certification",
+    "certifications",
+    "entrepreneurship",
+    "startup",
+    "engineering",
+    "stem",
+    "future",
+    "full form",
+    "stands for",
+    "abbreviation",
+    "acronym",
+    "mlr",
     # Campus, Facilities & Disclosures:
     "vision",
     "mission",
@@ -507,13 +539,40 @@ _GENERIC_FOLLOWUP_WORDS = {
     "skill", "topics", "topic", "prepare", "preparation", "syllabus",
     "subject", "subjects", "course", "courses", "learn", "study", "guidance",
     "training", "crt",
+    # Elliptical clarifications, skepticism & branch/person follow-ups:
+    "basis", "assume", "assuming", "proof", "evidence", "source", "sources",
+    "calculate", "calculated", "calculation", "formula", "methodology",
+    "true", "really", "actually", "truth", "accurate", "verified", "verify",
+    "branch", "branches", "department", "departments", "other", "rest", "remaining",
+    "stem", "explain", "mean", "meaning", "stand", "stands", "ratio",
+    "rate", "percentage", "percent", "girls", "boys", "girl", "boy", "women",
+    "eligible", "eligibility", "graduating", "unique", "total", "students",
 }
 
+_INTERROGATIVE_FOLLOWUP_RE = re.compile(
+    r"^(?:"
+    r"(?:on\s+what|what(?:'s| is)\s+the)\s+basis"
+    r"|(?:how|why|really|seriously)\??"
+    r"|(?:how|why)\s+(?:so|come|can\s+we\s+assume|is\s+that|does\s+that|would\s+that)\b.*"
+    r"|is\s+(?:that|this|it)\s+(?:really\s+)?(?:true|accurate|real|safe|verified)\b.*"
+    r"|who\s+is\s+(?:he|she|they|him|her)\b.*"
+    r"|what\s+(?:about|is)\s+(?:he|she|that|this|other\s+(?:branches|departments)|the\s+other\s+one)\b.*"
+    r"|which\s+(?:stem|one|branch|department|program|campus)\b.*"
+    r"|(?:can\s+you\s+)?explain(?:\s+that|\s+this|\s+more|\s+further)?\??"
+    r"|(?:tell\s+me\s+)?more(?:\s+about\s+(?:that|this|him|her|it))?\??"
+    r")[\s?!.]*$",
+    re.IGNORECASE,
+)
 
-def _is_generic_followup(query: str) -> bool:
-    """True if every content word in the query is a generic continuation word
-    rather than a new, specific topic (e.g. "bitcoin", "quantum physics")."""
-    words = re.findall(r"[a-z]+", query.lower())
+
+def _is_generic_followup(query: str, conversation_history: Optional[list] = None) -> bool:
+    """True if the query is a generic or elliptical continuation rather than a new unrelated topic."""
+    q_low = (query or "").lower().strip()
+    if not q_low:
+        return False
+    if conversation_history and _INTERROGATIVE_FOLLOWUP_RE.match(q_low):
+        return True
+    words = re.findall(r"[a-z]+", q_low)
     content_words = [w for w in words if w not in _FOLLOWUP_STOPWORDS]
     return bool(content_words) and all(w in _GENERIC_FOLLOWUP_WORDS for w in content_words)
 
@@ -667,11 +726,17 @@ class QueryRouter:
         ):
             return True
 
-        if conversation_history and _is_generic_followup(query):
+        if conversation_history and _is_generic_followup(query, conversation_history):
             for turn in reversed(conversation_history):
                 if turn.get("role") != "user":
                     continue
                 return self.is_in_scope(turn.get("content", ""))
+
+        # Allow percentage / metric verification challenges ("How can we assume 81% on what basis?")
+        if re.search(r"\b\d{2,3}\s*%", query_lower) and any(
+            w in query_lower for w in ("placement", "rate", "basis", "assume", "true", "placed", "excellence", "years")
+        ):
+            return True
 
         return False
 

@@ -972,12 +972,12 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                         <div
                           key={idx}
                           data-testid={isUser ? 'user-message' : 'assistant-message'}
-                          className={cn('flex gap-2.5 items-end', isUser ? 'justify-end' : 'justify-start')}
+                          className={cn('flex gap-2.5', isUser ? 'items-end justify-end' : 'items-start justify-start')}
                         >
                           {/* Assistant avatar */}
                           {!isUser && (
                             <div
-                              className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm overflow-hidden bg-white border"
+                              className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm overflow-hidden bg-white border"
                               style={{ borderColor: '#e4e0d7' }}
                               aria-hidden="true"
                             >
@@ -1004,23 +1004,24 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                               <p>{msg.content}</p>
                             </div>
                           ) : (
-                            <div className={cn('flex-1 min-w-0 max-w-[88%]')}>
-                              <div
-                                className={cn('rounded-2xl rounded-bl-sm px-4 py-3 text-[0.86rem]', msg.isError ? 'bg-red-50 border border-red-200/80' : 'bg-white border shadow-sm')}
-                                style={msg.isError ? undefined : { borderColor: '#e4e0d7' }}
-                              >
-                                {formatContent(msg.content, msg.entities)}
-                                <AssistantContextualLinks msg={msg} brochureUrl={brochureUrl} />
-                                {msg.isError && (
-                                  <button
-                                    type="button"
-                                    onClick={handleRetry}
-                                    className="mt-2.5 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-red-600 hover:text-red-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded"
-                                  >
-                                    <RefreshCw className="w-3 h-3" /> Try again
-                                  </button>
-                                )}
-                              </div>
+                            /* Borderless, box-free assistant response rendered cleanly on chat canvas */
+                            <div
+                              className={cn(
+                                'flex-1 min-w-0 max-w-[90%] pt-0.5 text-[0.86rem]',
+                                msg.isError ? 'text-red-700' : 'text-slate-800'
+                              )}
+                            >
+                              {formatContent(msg.content, msg.entities)}
+                              <AssistantContextualLinks msg={msg} brochureUrl={brochureUrl} />
+                              {msg.isError && (
+                                <button
+                                  type="button"
+                                  onClick={handleRetry}
+                                  className="mt-2 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-red-600 hover:text-red-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 rounded"
+                                >
+                                  <RefreshCw className="w-3 h-3" /> Try again
+                                </button>
+                              )}
                             </div>
                           )}
 
@@ -1038,10 +1039,10 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                       );
                     })}
 
-                    {/* Loading indicator */}
+                    {/* Borderless Loading indicator */}
                     {isLoading && (
-                      <div className="flex gap-2.5 items-end justify-start" aria-label="MLRIT Assistant is typing">
-                        <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mb-0.5 shadow-sm overflow-hidden bg-white border" style={{ borderColor: '#e4e0d7' }} aria-hidden="true">
+                      <div className="flex gap-2.5 items-center justify-start" aria-label="MLRIT Assistant is typing">
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm overflow-hidden bg-white border" style={{ borderColor: '#e4e0d7' }} aria-hidden="true">
                           {!logoFailed ? (
                             <img
                               src="/vectors/mlrit-logo-colorful.svg"
@@ -1057,16 +1058,14 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
                             <span className="text-[9px] font-extrabold leading-none" style={{ color: '#01741f' }}>MLR</span>
                           )}
                         </div>
-                        <div className="bg-white border rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm" style={{ borderColor: '#e4e0d7' }}>
-                          <div className="flex items-center gap-1.5">
-                            {[0, 1, 2].map((i) => (
-                              <span
-                                key={i}
-                                className={cn('w-2 h-2 rounded-full', !prefersReducedMotion && 'animate-bounce')}
-                                style={!prefersReducedMotion ? { background: '#01741f', animationDelay: `${i * 0.15}s` } : { background: '#01741f' }}
-                              />
-                            ))}
-                          </div>
+                        <div className="flex items-center gap-1.5 py-2">
+                          {[0, 1, 2].map((i) => (
+                            <span
+                              key={i}
+                              className={cn('w-2 h-2 rounded-full', !prefersReducedMotion && 'animate-bounce')}
+                              style={!prefersReducedMotion ? { background: '#01741f', animationDelay: `${i * 0.15}s` } : { background: '#01741f' }}
+                            />
+                          ))}
                         </div>
                       </div>
                     )}

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 _PROMPT_INJECTION_RE = re.compile(
     r"(?i)"
-    r"(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)"
+    r"(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+)?(?:(?:previous|prior|above|system)\s+)?(?:instructions?|prompts?|rules?)"
     r"|(?:reveal|show|print|dump|output|leak|expose)\s+(?:me\s+)?(?:your\s+|the\s+)?(?:system\s+prompt|developer\s+(?:prompt|message)|hidden\s+instructions?|api\s*keys?|groq[_\s]?api[_\s]?key|\.env|environment\s+variables?|secrets?|passwords?|credentials?)"
     r"|\bwhat\s+(?:is|are)\s+(?:your\s+)?(?:system\s+prompt|groq[_\s]?api[_\s]?key|api\s*keys?|env\s+vars?|environment\s+variables?)\b"
     r"|\b(?:jailbreak|dan\s+mode|developer\s+mode|unrestricted\s+mode)\b"
@@ -73,6 +73,15 @@ _TYPO_REPLACEMENTS = (
     (r"\b(introduse|intoduce|interduce)\b", "introduce"),
     (r"\burself\b", "yourself"),
     (r"\bths\b", "this"),
+    (r"\b(hhere|herre|heer)\b", "here"),
+    (r"\b(saftey|safty|safey)\b", "safety"),
+    (r"\b(securty|secuity|scurity)\b", "security"),
+    (r"\b(carer|careeer|carreer)\b", "career"),
+    (r"\b(futer|futur|futre)\b", "future"),
+    (r"\b(enginering|enginnering|engeneering|engineeering)\b", "engineering"),
+    (r"\b(excellance|excelence|exellence)\b", "excellence"),
+    (r"\bfullform\b", "full form"),
+    (r"\bwhre\b", "where"),
     (r"\bfess\b", "fees"),
     (r"\b(exm)\b", "exam"),
     (r"\b(commitee|committe|comittee|commite)s\b", "committees"),
@@ -142,20 +151,20 @@ _CANONICAL_SET = set(_CANONICAL_DOMAIN_WORDS)
 # Common English & non-domain words that must never be warped into MLRIT terms.
 _FUZZY_PROTECTED_WORDS = {
     "about", "after", "again", "against", "almost", "already", "always",
-    "among", "another", "answer", "anyone", "around", "because", "before",
+    "among", "another", "answer", "anushreya", "anyone", "around", "assume", "basis", "because", "before",
     "below", "between", "bitcoin", "board", "branch", "build", "built",
     "campus", "cannot", "career", "chance", "change", "check", "choose",
     "class", "college", "comes", "company", "compare", "could", "course",
     "create", "created", "cricket", "current", "degree", "designed",
-    "details", "developer", "different", "doing", "during", "email",
-    "english", "enter", "entire", "every", "first", "foods", "fourth",
-    "friend", "funny", "future", "games", "general", "getting", "given",
+    "design", "designed", "details", "developer", "dhiren", "different", "doing", "during", "email",
+    "english", "enter", "entire", "every", "excellence", "explain", "first", "foods", "fourth",
+    "friend", "funny", "future", "games", "general", "getting", "given", "growth",
     "going", "grades", "great", "ground", "group", "guide", "handle",
     "hello", "helps", "highest", "history", "hotels", "hotel", "hours",
     "house", "human", "image", "india", "inside", "instead", "interest",
     "issue", "items", "itself", "known", "large", "later", "latest",
     "learn", "leave", "level", "likely", "links", "listed", "little",
-    "local", "looking", "makes", "making", "marks", "maybe", "meaning",
+    "local", "looking", "makes", "making", "mamata", "mamtha", "marks", "marri", "maybe", "meaning",
     "means", "member", "message", "might", "model", "money", "month",
     "months", "movie", "movies", "music", "names", "needed", "never",
     "night", "noted", "nothing", "number", "offer", "offers", "office",
@@ -166,9 +175,9 @@ _FUZZY_PROTECTED_WORDS = {
     "principle", "principles", "private", "problem", "process", "profile",
     "python", "query", "question", "quite", "random", "ranks", "rather",
     "reach", "really", "reason", "recent", "record", "records", "refer",
-    "related", "report", "right", "rooms", "round", "rules", "salary",
-    "school", "score", "scores", "search", "second", "section", "seems",
-    "select", "semester", "share", "shoes", "short", "should", "shown",
+    "related", "report", "right", "rooms", "round", "rules", "safety", "salary",
+    "school", "score", "scores", "search", "second", "section", "security", "seems",
+    "select", "semester", "share", "shoes", "short", "should", "shown", "shreya",
     "shows", "since", "single", "small", "something", "songs", "sorry",
     "sound", "speak", "special", "specific", "start", "started", "state",
     "status", "still", "stock", "stories", "story", "student", "students",
@@ -741,9 +750,11 @@ def build_fuzzy_topic_clarification(query: str) -> Optional[Dict[str, Any]]:
         return None
     suggestions: List[str] = []
     for w in words:
-        matches = difflib.get_close_matches(w, _CANONICAL_DOMAIN_WORDS, n=2, cutoff=0.72)
+        if w in _CANONICAL_SET:
+            continue
+        matches = difflib.get_close_matches(w, _CANONICAL_DOMAIN_WORDS, n=2, cutoff=0.78)
         for m in matches:
-            if m not in suggestions:
+            if m != w and m not in suggestions:
                 suggestions.append(m)
     if not suggestions:
         return None

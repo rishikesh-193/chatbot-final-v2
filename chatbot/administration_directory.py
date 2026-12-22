@@ -135,7 +135,7 @@ ROLE_CONFIG = {
             "shri m laxman reddy", "sri marri laxman reddy", "sri marri laxman reddy garu",
             "m laxman reddy", "mr laxman reddy", "founder", "founder chairman", "founder and chairman",
             "who is laxman reddy", "who is marri laxman reddy", "who is the chairman", "who is chairman",
-            "who founded mlrit", "who runs mlrit", "tell me about the chairman", "mlr",
+            "who founded mlrit", "who runs mlrit", "tell me about the chairman",
             "lxmn redy", "laxman redy", "lxmn reddy", "founder of mlrit", "who is founder",
             "who is the founder", "who is the founder of mlrit", "who started mlrit", "who established mlrit",
             "founder story", "founding vision", "founders message", "founder message",
@@ -203,11 +203,35 @@ ROLE_CONFIG = {
         "nav_url_override": "/about/internal-governance",
         "source": ("lib/info-pages.ts", "about/legacy"),
         "name_override": "MLRIT Governing Body (KMR Educational Society)",
-        "description": "The Governing Body manages internal governance at MLRIT under KMR Educational Society. It comprises Founder Chairman Sri Marri Laxman Reddy, Vice Chairman Mr. M. Dhiren Reddy / Sri Marri Rajashekhar Reddy, Secretary Ms. M. Anushreya Reddy / Sri Marri Shravan Kumar Reddy, along with distinguished academicians, JNTUH university nominees, state government nominees, industry experts, and Principal Dr. S.V.S. Prasad (Member Secretary). The Governing Body meets regularly to review performance, approve institutional policies, and guide autonomous growth.",
+        "description": (
+            "The Governing Body manages institutional governance at MLRIT under the KMR Educational Society. "
+            "Society members listed in the Governing Body roster include Chairman Shri M. Laxman Reddy, "
+            "Vice Chairman Mr. M. Dhiren Reddy, Secretary Ms. M. Anushreya Reddy, and Treasurer Smt. M. Mamtha Reddy, "
+            "alongside UGC/JNTUH nominees, academicians, industry nominees, Principal Dr. K. Srinivasa Rao (Member Secretary), "
+            "and Faculty Representative Dr. V. Radhika Devi. Institutional executive leadership includes Founder Sri Marri Laxman Reddy, "
+            "Patron/Founder Secretary Sri Marri Rajashekhar Reddy, Director Dr. V. Radhika Devi, and Principal Dr. S.V.S. Prasad."
+        ),
         "aliases": [
             "governing body", "governance", "internal governance", "board of governors",
             "institutional governance", "statutory bodies", "who governs mlrit", "management of mlrit",
             "governing council", "governance structure",
+        ],
+    },
+    "vice_chairman_dhiren": {
+        "designation": "Vice Chairman, KMR Educational Society",
+        "nav_target": "about",
+        "nav_url_override": "/about/legacy",
+        "source": ("lib/info-pages.ts", "about/legacy"),
+        "roster_detail_keyword": "Vice Chairman,",
+        "name_override": "Mr. M. Dhiren Reddy",
+        "description": (
+            "Mr. M. Dhiren Reddy serves as Vice Chairman of the KMR Educational Society and is a member of the "
+            "official MLRIT Governing Body listed on the Legacy & Governance page."
+        ),
+        "aliases": [
+            "dhiren", "mr dhiren", "dhiren reddy", "mr dhiren reddy",
+            "m dhiren reddy", "mr m dhiren reddy",
+            "who is dhiren", "who is mr dhiren", "who is dhiren reddy", "who is m dhiren reddy",
         ],
     },
     "vice_chairman": {
@@ -215,14 +239,47 @@ ROLE_CONFIG = {
         "nav_target": "about",
         "nav_url_override": "/about/legacy",
         "source": ("lib/info-pages.ts", "about/legacy"),
-        "roster_detail_keyword": "Vice Chairman,",
-        "name_override": "Mr. M. Dhiren Reddy / Sri Marri Rajashekar Reddy",
-        "description": "In the official MLRIT Governing Body (KMR Educational Society), Mr. M. Dhiren Reddy serves as Vice Chairman. In executive institutional leadership, Sri Marri Rajashekar Reddy (MLA) serves as Vice Chairman.",
+        "name_override": "Vice Chairman — Governing Body & Executive Leadership",
+        "description": (
+            "MLRIT lists distinct leadership roles separately across its official pages:\n"
+            "- **Mr. M. Dhiren Reddy** — Vice Chairman, KMR Educational Society (Governing Body Member).\n"
+            "- **Sri Marri Rajashekhar Reddy** — Patron & Founder Secretary, MLR Institute of Technology (MLA, Malkajgiri; listed on Founding Voices / executive leadership)."
+        ),
         "aliases": [
-            "vice chairman", "vice-chairman", "dhiren reddy", "m dhiren reddy", "mr m dhiren reddy",
-            "rajashekar reddy", "marri rajashekar reddy", "sri marri rajashekar reddy",
-            "m rajashekar reddy", "who is rajashekar reddy", "who is the vice chairman",
-            "who is dhiren reddy",
+            "vice chairman", "vice-chairman", "who is the vice chairman", "who is vice chairman",
+        ],
+    },
+    "secretary_anushreya": {
+        "designation": "Secretary, KMR Educational Society",
+        "nav_target": "about",
+        "nav_url_override": "/about/legacy",
+        "source": ("lib/info-pages.ts", "about/legacy"),
+        "roster_detail_keyword": "Secretary,",
+        "name_override": "Ms. M. Anushreya Reddy",
+        "description": (
+            "Ms. M. Anushreya Reddy serves as Secretary of the KMR Educational Society and is a member of the "
+            "official MLRIT Governing Body listed on the Legacy & Governance page."
+        ),
+        "aliases": [
+            "anushreya", "anushreya reddy", "m anushreya reddy", "ms m anushreya reddy",
+            "who is anushreya", "who is anushreya reddy", "who is m anushreya reddy",
+        ],
+    },
+    "treasurer_mamtha": {
+        "designation": "Treasurer, KMR Educational Society",
+        "nav_target": "about",
+        "nav_url_override": "/about/legacy",
+        "source": ("lib/info-pages.ts", "about/legacy"),
+        "roster_detail_keyword": "Treasurer,",
+        "name_override": "Smt. M. Mamtha Reddy",
+        "description": (
+            "Smt. M. Mamtha Reddy (often spelled Mamata Reddy) serves as Treasurer of the KMR Educational Society "
+            "and is a member of the official MLRIT Governing Body listed on the Legacy & Governance page."
+        ),
+        "aliases": [
+            "mamtha", "mamtha reddy", "m mamtha reddy", "smt m mamtha reddy",
+            "mamata", "mamata reddy", "m mamata reddy", "mrs mamata reddy", "smt mamata reddy",
+            "treasurer", "who is mamtha", "who is mamtha reddy", "who is mamata", "who is mamata reddy",
         ],
     },
     "secretary": {
@@ -230,14 +287,17 @@ ROLE_CONFIG = {
         "nav_target": "about",
         "nav_url_override": "/about/legacy",
         "source": ("lib/info-pages.ts", "about/legacy"),
-        "roster_detail_keyword": "Secretary,",
-        "name_override": "Ms. M. Anushreya Reddy / Sri Marri Shravan Kumar Reddy",
-        "description": "In the official MLRIT Governing Body (KMR Educational Society), Ms. M. Anushreya Reddy serves as Secretary. In executive institutional leadership, Sri Marri Shravan Kumar Reddy serves as Secretary & Treasurer.",
+        "name_override": "Secretary — Governing Body & Executive Leadership",
+        "description": (
+            "Official MLRIT records list these distinct roles:\n"
+            "- **Ms. M. Anushreya Reddy** — Secretary, KMR Educational Society (Governing Body Member).\n"
+            "- **Sri Marri Rajashekhar Reddy** — Founder Secretary & Patron, MLR Institute of Technology.\n"
+            "- **Sri Marri Shravan Kumar Reddy** — Executive Secretary & Treasurer in institutional leadership records."
+        ),
         "aliases": [
-            "secretary", "anushreya reddy", "m anushreya reddy", "ms m anushreya reddy",
-            "shravan kumar", "shravan kumar reddy", "marri shravan kumar reddy",
-            "sri marri shravan kumar reddy", "m shravan kumar reddy", "treasurer",
-            "who is secretary", "who is the secretary", "who is anushreya reddy",
+            "secretary", "shravan kumar", "shravan kumar reddy", "marri shravan kumar reddy",
+            "sri marri shravan kumar reddy", "m shravan kumar reddy",
+            "who is secretary", "who is the secretary",
         ],
     },
 }
@@ -404,10 +464,36 @@ class AdministrationDirectory:
 
     def __init__(self):
         self.directory: Dict[str, Dict] = {}
+        self.governing_body_members: list = []
         self._load()
+
+    def _load_governing_body_roster(self, info_pages_content: Optional[str]) -> list:
+        if not info_pages_content:
+            return []
+        idx = info_pages_content.find("'about/legacy':")
+        if idx == -1:
+            return []
+        next_idx = info_pages_content.find("\n  '", idx + 1)
+        block = info_pages_content[idx:next_idx] if next_idx != -1 else info_pages_content[idx:idx + 8000]
+        roster_idx = block.find("kind: 'roster'")
+        if roster_idx == -1:
+            return []
+        roster_block = block[roster_idx:]
+        members = []
+        pat = re.compile(
+            r"name:\s*'([^']*)'\s*,\s*detail:\s*'([^']*)'(?:\s*,\s*tag:\s*'([^']*)')?"
+        )
+        for m in pat.finditer(roster_block):
+            members.append({
+                "name": m.group(1).strip(),
+                "detail": m.group(2).strip(),
+                "tag": (m.group(3) or "Member").strip(),
+            })
+        return members
 
     def _load(self):
         info_pages_content = _read_file("lib/info-pages.ts")
+        self.governing_body_members = self._load_governing_body_roster(info_pages_content)
 
         for role_key, cfg in ROLE_CONFIG.items():
             entry = {
@@ -472,6 +558,9 @@ class AdministrationDirectory:
 
         normalized_input = normalize_student_query(query or "")
         query_lower = normalized_input.lower()
+        # Never hijack abbreviation / full-form questions (e.g. "What is the full form of MLR?")
+        if re.search(r"\b(?:full\s*form|stands?\s+for|abbreviation|acronym)\b", query_lower):
+            return None
         query_norm = query_lower.replace("lakshman", "laxman")
         query_cleaned = re.sub(r"[^\w\s]", " ", query_norm)
         query_cleaned = re.sub(r"\s+", " ", query_cleaned).strip()
@@ -508,11 +597,26 @@ class AdministrationDirectory:
                 hits = 0
                 sim_sum = 0.0
                 for nt in name_tokens:
-                    best_tok_sim = max(difflib.SequenceMatcher(None, qt, nt).ratio() for qt in q_tokens)
-                    if best_tok_sim >= 0.80:
+                    best_tok_sim = max(
+                        (
+                            difflib.SequenceMatcher(None, qt, nt).ratio()
+                            for qt in q_tokens
+                            if abs(len(qt) - len(nt)) <= 2
+                        ),
+                        default=0.0,
+                    )
+                    if best_tok_sim >= 0.83:
                         hits += 1
                         sim_sum += best_tok_sim
-                needed = 1 if len(name_tokens) == 1 else 2
+                needed = 1 if len(name_tokens) == 1 else min(2, len(name_tokens))
+                if hits == 1 and len(name_tokens) == 2:
+                    # Single distinctive given/first name ("Mr. Dhiren", "Mamata", "Anushreya") matches uniquely
+                    non_surname = [t for t in name_tokens if t not in {"reddy", "kumar", "devi", "prasad", "rao"}]
+                    if non_surname and any(
+                        max(difflib.SequenceMatcher(None, qt, ns).ratio() for qt in q_tokens) >= 0.84
+                        for ns in non_surname
+                    ):
+                        needed = 1
                 if hits >= needed:
                     avg = sim_sum / hits
                     if avg > best_fuzzy_score:
@@ -546,6 +650,75 @@ class AdministrationDirectory:
             for w in words
             for target in ("administration", "administrators")
         )
+
+    def search_governing_body_member(self, query: str) -> Dict[str, list]:
+        """
+        Searches the parsed Governing Body roster from lib/info-pages.ts by partial
+        name, initial, honorific, or fuzzy similarity. Returns both strong matches
+        and near-miss disambiguation candidates (e.g., 'M. Shreya Reddy' ->
+        'Ms. M. Anushreya Reddy' as close match, NOT an exact identity).
+        """
+        import difflib
+
+        q_clean = (query or "").lower()
+        q_clean = re.sub(
+            r"^(?:who\s+is|who's|tell\s+(?:me\s+)?about|about|find|do\s+you\s+know)\s+",
+            "",
+            q_clean,
+            flags=re.IGNORECASE,
+        )
+        q_clean = re.sub(r"\b(?:dr|prof|mr|mrs|ms|shri|sri|smt)\.?\b", " ", q_clean)
+        q_clean = re.sub(r"[^a-z0-9\s]", " ", q_clean)
+        q_tokens = [t for t in q_clean.split() if t and t not in {"mlrit", "college", "of", "the", "is", "in"}]
+        if not q_tokens:
+            return {"exact": [], "near": []}
+
+        q_long = [t for t in q_tokens if len(t) >= 3 and t not in {"reddy", "kumar", "rao", "devi"}]
+        q_initials = [t for t in q_tokens if len(t) == 1]
+
+        exact = []
+        near = []
+        for member in self.governing_body_members:
+            name_low = re.sub(r"\b(?:dr|prof|mr|mrs|ms|shri|sri|smt)\.?\b", " ", member["name"].lower())
+            name_low = re.sub(r"[^a-z0-9\s]", " ", name_low)
+            r_tokens = [t for t in name_low.split() if t]
+            r_long = [t for t in r_tokens if len(t) >= 3 and t not in {"reddy", "kumar", "rao", "devi"}]
+            r_initials = {t[0] for t in r_tokens}
+
+            if not r_long or not q_long:
+                continue
+
+            # If user supplied explicit single-letter initials (e.g. "M."), require at least one initial match
+            if q_initials and not any(ch in r_initials for ch in q_initials):
+                continue
+
+            best_token_sim = 0.0
+            exact_hits = 0
+            substr_hits = 0
+            for qt in q_long:
+                for rt in r_long:
+                    if qt == rt:
+                        exact_hits += 1
+                        best_token_sim = 1.0
+                    elif len(qt) >= 4 and (qt in rt or rt in qt):
+                        substr_hits += 1
+                        best_token_sim = max(best_token_sim, len(min(qt, rt, key=len)) / len(max(qt, rt, key=len)))
+                    else:
+                        sim = difflib.SequenceMatcher(None, qt, rt).ratio()
+                        if sim > best_token_sim:
+                            best_token_sim = sim
+
+            if exact_hits >= len(q_long) or best_token_sim >= 0.85:
+                exact.append((best_token_sim, member))
+            elif substr_hits > 0 or best_token_sim >= 0.68:
+                near.append((best_token_sim, member))
+
+        exact.sort(key=lambda x: x[0], reverse=True)
+        near.sort(key=lambda x: x[0], reverse=True)
+        return {
+            "exact": [m for _, m in exact],
+            "near": [m for _, m in near],
+        }
 
     def get_role(self, role_key: str) -> Optional[Dict]:
         return self.directory.get(role_key)

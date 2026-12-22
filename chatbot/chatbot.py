@@ -63,6 +63,7 @@ from conversational_intelligence import (
     detect_ai_model_question,
     build_fuzzy_topic_clarification,
 )
+from conversational_resolver import ConversationalIntelligenceResolver
 
 logger = logging.getLogger(__name__)
 
@@ -230,6 +231,7 @@ class CollegeAssistant:
         # path — see _route_message.
         self.universal_entity_registry = EntityRegistry(self.entity_registry, self.administration_directory)
         self.intent_router = IntentRouter()
+        self.conversational_resolver = None
 
         # ─── Response Cache ─────────────────────────────────────────────────
         # Stateless (no-conversation-history) questions are cached in-memory,
@@ -506,7 +508,7 @@ class CollegeAssistant:
         # Strip fee links when current query is not fee-related and not a genuine short fee follow-up
         fee_cue = bool(re.search(r"\b(?:fee|fees|tuition|charges?|cost|payment|pay|scholarship|hostel)\b", q_low))
         if (nav_target in ("fees", "fee-structure") or "/fees" in nav_url) and not fee_cue:
-            if not _is_generic_followup(query):
+            if not _is_generic_followup(query, conversation_history):
                 res["navigation_target"] = None
                 res["navigation_url"] = None
                 return res
@@ -631,6 +633,9 @@ class CollegeAssistant:
         # (regex .search finds rank/branch/category/gender anywhere in it, not
         # just in one sentence) and skip splitting/RAG entirely for this message.
         norm_message = message if is_prompt_injection_attempt(message) else normalize_student_query(message)
+        if is_prompt_injection_attempt(message) or is_prompt_injection_attempt(norm_message):
+            logger.warning(f"[Session: {session_id}] Blocked prompt-injection/secret probe before subquestion split")
+            return build_security_refusal_response()
 
         sub_queries = None
         if is_prediction_trigger(norm_message):
@@ -944,6 +949,17 @@ class CollegeAssistant:
             work = re.sub(r"\bSC\s+and\s+ST\b", "__ENT_SCST__", work, flags=re.IGNORECASE)
             sentinel_map["__ENT_SCST__"] = "SC-ST"
 
+        # Never split conditional/challenging/verification single questions at commas or 'and'
+        # (e.g. "In your college, if there is 20+ years of excellence, is there really a 98% placement rate?")
+        if len(raw.split()) >= 5 and (
+            re.search(
+                r"\b(?:if\s+there|is\s+there\s+really|in\s+your\s+college,|on\s+what\s+basis|how\s+can\s+we\s+assume|full\s+form\s+of|in\s+what\s+way)\b",
+                raw_low_pre,
+            )
+            or re.search(r"\d+\s*%.*\b(?:and|vs|versus)\b.*\d+\s*%", raw_low_pre)
+        ):
+            return None
+
         raw_clauses = [
             c.strip(" ,;?.!")
             for c in re.split(r"\s*,\s*(?:and\s+)?|\s+(?:and|also|&)\s+|\s+as\s+well\s+as\s+", work, flags=re.I)
@@ -1233,6 +1249,7 @@ class CollegeAssistant:
 
             # Initialize RAG engine
             self.rag_engine = RAGEngine(retriever=self.hybrid_retriever)
+            self.conversational_resolver = ConversationalIntelligenceResolver(self)
             self.live_website.start_background_discovery()
             logger.info("CollegeAssistant initialized successfully.")
 
@@ -1549,6 +1566,17 @@ class CollegeAssistant:
         if syllabus_result is not None:
             return syllabus_result
 
+        if self.conversational_resolver is not None:
+            abbr_result = self.conversational_resolver.resolve_abbreviation_query(raw_message) or self.conversational_resolver.resolve_abbreviation_query(message)
+            if abbr_result is not None:
+                return abbr_result
+
+            followup_result = await self.conversational_resolver.resolve_contextual_followup(
+                message, session_id, conversation_history, profiler=profiler
+            )
+            if followup_result is not None:
+                return followup_result
+
         clubs_result = self.clubs_resolver.resolve_query(message, session_id, conversation_history)
         if clubs_result is not None:
             return clubs_result
@@ -1556,6 +1584,24 @@ class CollegeAssistant:
         committees_result = self.committees_resolver.resolve_query(message, session_id, conversation_history)
         if committees_result is not None:
             return committees_result
+
+        if self.conversational_resolver is not None:
+            if self.conversational_resolver.is_placement_verification_or_challenge(message, conversation_history):
+                return await self.conversational_resolver.resolve_placement_verification(
+                    message, conversation_history=conversation_history, profiler=profiler
+                )
+            if self.conversational_resolver.is_safety_query(message):
+                return await self.conversational_resolver.resolve_safety_query(
+                    message, conversation_history=conversation_history, profiler=profiler
+                )
+            if self.conversational_resolver.is_career_growth_query(message):
+                return await self.conversational_resolver.resolve_career_growth_query(
+                    message, conversation_history=conversation_history, profiler=profiler
+                )
+            if self.conversational_resolver.is_engineering_future_query(message):
+                return await self.conversational_resolver.resolve_engineering_future_query(
+                    message, conversation_history=conversation_history, profiler=profiler
+                )
 
         comp_result = self._handle_department_comparison(message)
         if comp_result is not None:
@@ -1802,7 +1848,18 @@ class CollegeAssistant:
                 "_skip_entity_scan": True,
             }
 
-        # 2. Direct name lookup (must run BEFORE non-bare department overview and department catalog
+        # 2. Check Administration / Executive Leadership & Governing Body exact matches first
+        # so Patron ("Sri Marri Rajashekhar Reddy") or GB members ("Dr. K. Siva Kumar") aren't
+        # shadowed by fuzzy faculty matches ("Dr. N V Raja Sekhar Reddy" / "Dr. K Shiva Krishna").
+        if self.conversational_resolver is not None and getattr(self, "administration_directory", None) is not None:
+            admin_hit = self.administration_directory.detect_role(message)
+            gb_exact = self.administration_directory.search_governing_body_member(message).get("exact")
+            if admin_hit or gb_exact:
+                person_exact_res = self.conversational_resolver.resolve_person_query(message)
+                if person_exact_res is not None:
+                    return person_exact_res
+
+        # 3. Direct faculty name lookup (must run BEFORE non-bare department overview and department catalog
         # so queries naming a faculty member or HOD always resolve their individual profile).
         with profiler.stage("Faculty Lookup"):
             live_fac_res = self.live_faculty_resolver.lookup_faculty_by_name(message)
@@ -1862,15 +1919,19 @@ class CollegeAssistant:
                 }
             return self._build_general_faculty_prompt()
 
-        # ─── Administration Directory Intercept ────────────────────────────────────────
-        # Administrative/leadership roles (Principal, Dean Academics, Vice Principal,
-        # Registrar, Controller of Examinations, Placement Officer, Admission Officer,
-        # IQAC Coordinator, NIRF Coordinator) are answered directly from
-        # self.administration_directory — populated at startup from the website's own
-        # source files (see administration_directory.py) — never from hybrid retrieval.
-        # The PDFs are department syllabus documents; they don't mention the Principal
-        # or Dean, so RAG previously had nothing to retrieve and answered "context does
-        # not mention Dean." Runs BEFORE Chroma/BM25/CrossEncoder/Groq are ever touched.
+        # ─── Administration & Unified Person Directory Intercept ───────────────────────
+        # Checks AdministrationDirectory roles, Governing Body roster, committee members,
+        # and explicit person queries before Navigation/Scope Gate so queries like
+        # "Who is Mr. Dhiren?", "M. Dhiren Reddy?", "Who is Mamata Reddy?", or
+        # "Who is M. Shreya Reddy?" resolve accurately or disambiguate without hallucination.
+        if self.conversational_resolver is not None:
+            with profiler.stage("Admin Lookup"):
+                person_res = self.conversational_resolver.resolve_person_query(message)
+            if person_res is not None:
+                logger.info(f"[Session: {session_id}] Unified person/admin match: '{message}'")
+                return person_res
+
+        # Fallback: direct AdministrationDirectory role lookup (if resolver not yet set)
         with profiler.stage("Admin Lookup"):
             admin_role_key = self.administration_directory.detect_role(message)
         if admin_role_key:
@@ -2383,7 +2444,9 @@ class CollegeAssistant:
                 "query_type": "general",
             }
 
-        if re.search(r"\bplacement (percentage|rate)\b|\bpercentage of (students )?placed\b", query_lower):
+        if re.search(r"\bplacement (percentage|rate)\b|\bpercentage of (students )?placed\b", query_lower) and not (
+            self.conversational_resolver and self.conversational_resolver.is_placement_verification_or_challenge(message, conversation_history)
+        ):
             rate = self.placement_index.placement_rate or COLLEGE_INFO.get("placement_rate", "81%")
             answer = f"MLRIT maintains a consistent placement rate of **{rate} and above** every year across 21 years of academic excellence, with graduates placed in top global MNCs and core engineering firms."
             return {
@@ -4460,7 +4523,7 @@ class CollegeAssistant:
             )
         )
         is_followup_phrasing = (
-            _is_generic_followup(message)
+            _is_generic_followup(message, conversation_history)
             or bool(re.search(r"\b(?:its|their|that\s+department(?:'s)?)\b", query_lower))
             or (
                 bool(re.match(r"^(?:and\s+)?(?:what|how)\s+about\b", query_lower))

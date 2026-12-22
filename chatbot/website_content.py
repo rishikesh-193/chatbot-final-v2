@@ -513,7 +513,7 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
             "placement", "placements", "placement cell", "placement office",
             "training and placement", "training & placement", "career cell",
             "career services", "placement process", "training before placement",
-            "job", "career", "career opportunities", "internship", "internships", "training program",
+            "internship", "internships", "training program",
             "placement calendar", "training", "crt", "crt training", "campus recruitment training",
             "placement preparation", "industry readiness", "placement training",
             "placement eligibility", "eligibility criteria for placements", "eligibility for placements",
@@ -791,10 +791,10 @@ WEBSITE_CONTENT_TOPICS: Dict[str, dict] = {
     },
     "about_institution": {
         "keywords": [
-            "institution", "institution overview", "college overview", "mlrit overview",
+            "institution overview", "college overview", "mlrit overview",
             "about college", "about the college", "about this college", "about your college",
             "about institution", "about the institution", "about this institution",
-            "about mlrit", "your college",
+            "about mlrit", "tell me about mlrit", "what is mlrit",
         ],
         "department_overridable": False,
         "nav_url": "/about",
@@ -958,6 +958,19 @@ def detect_website_topic(query: str, department: Optional[str] = None) -> Option
         return None
     if best_key == "student_activities" and any(
         k in query_norm for k in ("placement activity", "research activity", "research work", "crt training", "lab activity")
+    ):
+        return None
+    if best_key in ("placements_overview", "placement_statistics") and (
+        re.search(r"\b(?:on what basis|how can we assume|is there really|really a|percentage.*basis|proof|methodology|calculate|98)\b", query_norm)
+        or (re.search(r"\b(?:career\s+growth|grow\s+(?:my|a)\s+career|career\s+development|good\s+career)\b", query_norm))
+    ):
+        return None
+    if best_key == "about_institution" and any(
+        w in query_norm for w in (
+            "safe", "safety", "security", "ragging", "harassment", "career", "growth",
+            "placement", "98", "81", "fee", "fees", "full form", "stands for",
+            "who is", "engineering future", "future",
+        )
     ):
         return None
     if not best_key and any(
