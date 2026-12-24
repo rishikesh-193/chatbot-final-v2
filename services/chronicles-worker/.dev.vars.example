@@ -1,0 +1,3 @@
+# Local Wrangler secrets template (never commit real secrets)
+GROQ_API_KEY=
+ADMIN_SYNC_TOKEN=

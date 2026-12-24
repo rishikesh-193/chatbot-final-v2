@@ -7,6 +7,7 @@ import { lexicalEditor } from '@payloadcms/richtext-lexical';
 import { buildConfig } from 'payload';
 import sharp from 'sharp';
 
+import { ChroniclesNews } from './payload/collections/ChroniclesNews';
 import { Faculty } from './payload/collections/Faculty';
 import { Media } from './payload/collections/Media';
 import { Users } from './payload/collections/Users';
@@ -63,7 +64,7 @@ export default buildConfig({
   // Defaults would be /admin and /api anyway; stated explicitly because the
   // route folders under app/(payload) have to match.
   routes: { admin: '/admin', api: '/api' },
-  collections: [Users, Media, Faculty],
+  collections: [Users, Media, Faculty, ChroniclesNews],
   globals: sectionGlobals,
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',

@@ -93,5 +93,16 @@ export const Users: CollectionConfig = {
       },
       access: { update: isOwnerField },
     },
+    {
+      name: 'canEditChronicles',
+      type: 'checkbox',
+      label: 'Can manage Chronicles News',
+      defaultValue: false,
+      admin: {
+        condition: (data) => data?.role !== 'owner',
+        description: 'Lets this editor review, approve, reject, feature, archive, and submit MLRIT Chronicles news items. Owners always can.',
+      },
+      access: { update: isOwnerField },
+    },
   ],
 };

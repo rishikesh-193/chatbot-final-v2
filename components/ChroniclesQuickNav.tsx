@@ -1,24 +1,31 @@
-const CHRONICLES_NAV = [
-  { label: 'Front Page',     href: '#top' },
-  { label: 'Recent Stories', href: '#recent' },
-  { label: 'In Brief',       href: '#brief' },
-  { label: 'More Stories',   href: '#issue' },
-  { label: 'Photo Essay',    href: '#photo-essay' },
-  { label: 'Archive',        href: '#archive' },
-];
+export default function ChroniclesQuickNav({
+  hasRecent = true,
+  hasIssue = true,
+}: {
+  hasRecent?: boolean;
+  hasIssue?: boolean;
+} = {}) {
+  const links = [
+    { label: 'Front Page',     href: '#top',         show: true },
+    { label: 'Recent Stories', href: '#recent',      show: hasRecent },
+    { label: 'In Brief',       href: '#brief',       show: true },
+    { label: 'More Stories',   href: '#issue',       show: hasIssue },
+    { label: 'Photo Essay',    href: '#photo-essay', show: true },
+    { label: 'Archive',        href: '#archive',     show: true },
+    { label: 'Newsletters',    href: '#newsletters', show: true },
+  ].filter((item) => item.show);
 
-export default function ChroniclesQuickNav() {
   return (
     <nav
       aria-label="Chronicles sections"
       className="bg-white border-b border-black/20 sticky top-[var(--subnav-top)] z-30 transition-[top] duration-300 ease-out-quart"
     >
       <div className="max-w-[1200px] mx-auto px-4">
-        {/* Mobile: 3×2 grid so every section is visible — a sideways scroll
-            gave no hint the row continued. Hairlines come from gap-px over the
-            tinted background. md+ is the original single scrolling row. */}
-        <div className="grid grid-cols-3 gap-px bg-black/15 md:bg-transparent md:gap-0 md:flex md:items-center md:overflow-x-auto md:divide-x md:divide-black/15" style={{ scrollbarWidth: 'none' }}>
-          {CHRONICLES_NAV.map((l) => (
+        <div
+          className="grid grid-cols-3 gap-px bg-black/15 md:bg-transparent md:gap-0 md:flex md:items-center md:overflow-x-auto md:divide-x md:divide-black/15"
+          style={{ scrollbarWidth: 'none' }}
+        >
+          {links.map((l) => (
             <a
               key={l.href}
               href={l.href}

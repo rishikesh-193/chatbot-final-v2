@@ -15,8 +15,17 @@ timeout 180 npx payload migrate < /dev/null
 # Upload new public/ files to S3 (never overwrites; see the script).
 node deploy/sync-public-to-s3.mjs
 
+# Verify NEWS_API_URL configuration before building/restarting (warn without leaking secrets)
+if [ -f "$A/.env" ]; then
+  if ! grep -Eq '^[[:space:]]*NEWS_API_URL=https?://' "$A/.env"; then
+    echo "WARNING: NEWS_API_URL is missing or invalid in $A/.env — Chronicles will fall back to persistent cache/static records." >&2
+  fi
+elif [ -z "${NEWS_API_URL:-}" ]; then
+  echo "WARNING: Neither $A/.env nor NEWS_API_URL env var is set — Chronicles live Worker feed will be unavailable." >&2
+fi
+
 rm -rf "$B" && mkdir -p "$B"
-tar --exclude=./node_modules --exclude=./.next --exclude=./.next.prev --exclude=./.git -cf - . | tar -xf - -C "$B"
+tar --exclude=./node_modules --exclude=./.next --exclude=./.next.prev --exclude=./.git --exclude=./.chronicles-cache -cf - . | tar -xf - -C "$B"
 ln -s "$A/node_modules" "$B/node_modules"
 (cd "$B" && NODE_OPTIONS=--max-old-space-size=3072 npm run build)
 

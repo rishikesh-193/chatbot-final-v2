@@ -139,3 +139,12 @@ clubs/came/
 public/images/events/SBS_0711.JPG
 public/images/events/SBS_0750.JPG
 public/images/events/SBS_0998.JPG
+
+# Chronicles persistent runtime cache
+.chronicles-cache/
+
+# Replacement Worker build/dev outputs
+services/chronicles-worker/node_modules/
+services/chronicles-worker/.wrangler/
+services/chronicles-worker/dist/
+services/chronicles-worker/.dev.vars

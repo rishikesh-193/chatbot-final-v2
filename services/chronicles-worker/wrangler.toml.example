@@ -1,0 +1,22 @@
+# Template Wrangler configuration for the replacement Chronicles Worker.
+# NOT deployed automatically. Fill account/database IDs only after approval.
+name = "mlrit-chronicles-worker-v2"
+main = "src/index.ts"
+compatibility_date = "2025-10-01"
+
+[triggers]
+# Scheduled every 6 hours (IST morning/afternoon/evening/midnight coverage)
+crons = ["0 */6 * * *"]
+
+[vars]
+CURRENT_ISSUE_SIZE = "30"
+CURRENT_ISSUE_MAX_AGE_DAYS = "60"
+ENABLE_AI_CLASSIFIER = "false"
+CHRONICLES_GROQ_MODEL = "llama-3.3-70b-versatile"
+MLRIT_OFFICIAL_NEWS_FEED_URL = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mlrit-chronicles-v2"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
