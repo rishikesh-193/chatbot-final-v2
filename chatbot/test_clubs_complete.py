@@ -192,7 +192,15 @@ class TestAllMLRITClubs(unittest.TestCase):
         t3 = self._chat("What activities do they conduct?", sid)
         self.assertEqual(t3["clubs_ui"]["club_id"], "scope")
 
-        # Topic switch to non-club query must NOT stay trapped on SCOPE
+        # Turn 4 anaphoric coordinator follow-up stays on SCOPE without dumping directory
+        t3b = self._chat("Who coordinates this club?", sid)
+        self.assertEqual(t3b["clubs_ui"]["club_id"], "scope")
+
+        # Turn 5 switching to APEX resolves apex cleanly
+        t3c = self._chat("What about APEX?", sid)
+        self.assertEqual(t3c["clubs_ui"]["club_id"], "apex")
+
+        # Topic switch to non-club query must NOT stay trapped on APEX
         t4 = self._chat("Tell about CSE", sid)
         self.assertIsNone(t4.get("clubs_ui"))
         self.assertEqual(t4.get("navigation_target"), "cse")

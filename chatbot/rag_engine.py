@@ -9,10 +9,11 @@ from langchain_core.documents import Document
 from langchain_groq import ChatGroq
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
-from config import GROQ_API_KEY, LLM_MODEL, MAX_RETRIEVAL_DOCS, COLLEGE_INFO
+from config import GROQ_API_KEY, LLM_MODEL, MAX_RETRIEVAL_DOCS, COLLEGE_INFO, LLM_MAX_CONTEXT_CHARS
 from intent_router import get_retrieval_profile
 from profiler import get_noop_profiler
 from groq_metrics import call_groq, groq_call_scope, build_http_client
+from llm_provider import ManagedChatLLM, get_llm_manager
 from response_formatter import clean_fallback_text, strip_source_metadata
 
 logger = logging.getLogger(__name__)
@@ -94,26 +95,19 @@ class RAGEngine:
     # Prompt Optimization — caps how much retrieved context is ever sent to the
     # LLM, after deduping near-identical chunks, so the prompt stays small and
     # cheap regardless of how many documents were retrieved.
-    _MAX_CONTEXT_CHARS = 3500
+    _MAX_CONTEXT_CHARS = LLM_MAX_CONTEXT_CHARS
 
-    def __init__(self, retriever, llm: Optional[ChatGroq] = None):
+    def __init__(self, retriever, llm: Optional[Any] = None):
         self.retriever = retriever
         self.llm = llm or self._init_llm()
         self._retrieval_cache: "OrderedDict[tuple, tuple]" = OrderedDict()
 
-    def _init_llm(self) -> ChatGroq:
-        """Initialize the Groq LLM."""
+    def _init_llm(self) -> Any:
+        """Initialize the provider-independent ManagedChatLLM facade."""
         try:
-            llm = ChatGroq(
-                model=LLM_MODEL,
-                groq_api_key=GROQ_API_KEY,
-                temperature=0.3,
-                max_tokens=768,
-                max_retries=0,
-                request_timeout=12.0,
-                http_client=build_http_client(),
-            )
-            logger.info(f"LLM initialized: {LLM_MODEL}")
+            manager = get_llm_manager()
+            llm = ManagedChatLLM()
+            logger.info(f"LLM initialized via provider manager: {manager.active_model_signature()}")
             return llm
         except Exception as e:
             logger.error(f"Failed to initialize LLM: {e}")
@@ -321,17 +315,21 @@ User question: {query}"""
         t0 = time.perf_counter()
         chars = 0
         try:
-            profiler.count("Groq API Calls")
-            # This runs inside chat_stream's own dedicated worker thread (see
-            # chatbot.py), never on the FastAPI event loop thread, so it's safe
-            # to hold the concurrency gate synchronously for the whole
-            # iteration — no asyncio.to_thread offload needed here.
-            with profiler.stage("Groq API"), groq_call_scope(profiler, label="stream"):
-                for chunk in self.llm.stream(messages):
-                    piece = getattr(chunk, "content", "") or ""
-                    if piece:
-                        chars += len(piece)
-                        yield piece
+            profiler.count("LLM Calls")
+            if getattr(self.llm, "is_managed_llm", False):
+                with profiler.stage("LLM Generation"):
+                    for chunk in self.llm.stream(messages):
+                        piece = getattr(chunk, "content", "") or ""
+                        if piece:
+                            chars += len(piece)
+                            yield piece
+            else:
+                with profiler.stage("Groq API"), groq_call_scope(profiler, label="stream"):
+                    for chunk in self.llm.stream(messages):
+                        piece = getattr(chunk, "content", "") or ""
+                        if piece:
+                            chars += len(piece)
+                            yield piece
             logger.info(f"[timing] LLM stream generate={1000*(time.perf_counter()-t0):.0f}ms, {chars} chars, query='{query[:60]}'")
         except Exception as e:
             error_str = str(e)

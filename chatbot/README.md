@@ -28,7 +28,7 @@ A production-ready AI-powered chatbot for MLR Institute of Technology (MLRIT) bu
 
 ## Prerequisites
 
-- Python 3.11 or higher
+- **Python 3.11 – 3.13** (verified on Windows Python `3.13.14` and Ubuntu `24.04` / Docker Python `3.12`)
 - pip (Python package manager)
 - A Groq API key ([get one here](https://console.groq.com/keys))
 
@@ -43,17 +43,36 @@ cd chatbot
 
 ### 2. Create a virtual environment (recommended)
 ```bash
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS/Linux
-source venv/bin/activate
+python -m venv .venv
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# macOS/Linux:
+source .venv/bin/activate
 ```
 
 ### 3. Install dependencies
-```bash
-pip install -r requirements.txt
-```
+
+Choose the procedure matching your environment:
+
+- **Windows (Local Development):**
+  ```powershell
+  pip install -r requirements.txt
+  # Or use the exact frozen Windows lockfile tested across all RAG/Groq suites:
+  pip install -r requirements-ec2.lock
+  ```
+- **Linux (Local / Ubuntu):**
+  ```bash
+  # Install CPU-only PyTorch first to avoid multi-GB CUDA downloads:
+  pip install torch --index-url https://download.pytorch.org/whl/cpu
+  pip install -r requirements.txt
+  ```
+- **Docker:**
+  ```bash
+  docker compose up --build
+  ```
+  *(Uses `python:3.12-slim`, installs CPU-only `torch` first, then `requirements.txt`.)*
+- **AWS EC2 (Ubuntu 24.04 Production/Demo):**
+  Use `sudo bash deploy/demo/setup-ec2.sh`, which installs CPU-only `torch` followed by `deploy/demo/requirements-ec2-linux.txt` (Linux-safe frozen lockfile matching `requirements-ec2.lock`).
 
 ### 4. Configure environment
 ```bash
@@ -164,6 +183,20 @@ Returns server status, PDF count, and vector store statistics.
 
 ### `GET /routes`
 Returns all configured website navigation routes.
+
+### `GET /diagnostics` & `GET /llm/health` *(Protected)*
+Operational telemetry covering active LLM mode (`groq` / `self_hosted` / `hybrid`), provider availability, circuit-breaker state, request concurrency/queues, latency, token throughput, cache hits, and memory usage. Allowed on loopback (`127.0.0.1`) by default or via `Authorization: Bearer <DIAGNOSTICS_API_KEY>`.
+
+---
+
+## Self-Hosted LLM & Provider Independence
+
+The backend (`llm_provider.py`, `config.py`) supports three configurable modes without modifying chatbot logic or losing deterministic structured fast paths:
+- **Mode A (`groq`)** — External Groq API (`openai/gpt-oss-20b`), backward-compatible default when `GROQ_API_KEY` is configured.
+- **Mode B (`self_hosted`)** — Fully offline local inference via Ollama (`gpt-oss:20b`) or vLLM (`openai/gpt-oss-20b`), requiring zero Groq credentials.
+- **Mode C (`hybrid`)** — Primary → Secondary automatic failover with bounded queues, circuit breakers, and grounded deterministic final fallback.
+
+See [../SELF_HOSTED_LLM_QUICK_START.md](../SELF_HOSTED_LLM_QUICK_START.md) and [../SELF_HOSTED_LLM_TECHNICAL_DOCUMENTATION.md](../SELF_HOSTED_LLM_TECHNICAL_DOCUMENTATION.md) for setup, benchmarks, Linux `systemd`/Docker/`vLLM` configs (`deploy/self-hosted/`), and rollback steps.
 
 ---
 

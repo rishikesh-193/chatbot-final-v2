@@ -40,7 +40,7 @@ _AMBIGUOUS_SINGLE_TOKENS = {
 
 _SUBINTENT_ORDER = [
     ("coordinator", re.compile(
-        r"\b(coordinator|coordinators|faculty|lead|president|head|incharge|in-charge|contact|email|phone|reach|who\s+runs)\b",
+        r"\b(coordinates?|coordinator|coordinators|faculty|lead|leads|president|head|incharge|in-charge|contact|email|phone|reach|who\s+runs)\b",
         re.IGNORECASE,
     )),
     ("join", re.compile(
@@ -495,7 +495,7 @@ class ClubsResolver:
             "scope": ["scope", "school of programming excellence", "codestats"],
             "apex": ["apex", "esports club", "game development club", "esports"],
             "cie": ["cie", "centre for innovation and entrepreneurship", "center for innovation and entrepreneurship", "incubator club"],
-            "ewb": ["ewb", "ewb-iucee-ieee", "ewb iucee ieee", "iucee", "ieee student chapter", "engineers without borders"],
+            "ewb": ["ewb", "ewb-iucee-ieee", "ewb iucee ieee", "iucee", "ieee student chapter", "ieee student chapters", "ieee chapter", "engineers without borders"],
             "came": ["came", "creating aspirations for meeting elevation"],
             "aws-sbg": ["aws sbg", "aws student builder group", "aws builder group", "aws club", "aws cloud club"],
             "robotics": ["robotics club", "robotics", "robotic club"],
@@ -893,8 +893,11 @@ class ClubsResolver:
         clubs, main_rec = self.get_all_clubs()
         matched_id = self.match_club_id(query, clubs)
 
-        # Multi-turn follow-up resolution when user asks "How can I join?" / "What activities?"
-        if not matched_id and not self._is_general_clubs_query(query):
+        # Multi-turn follow-up resolution when user asks "How can I join?" / "Who coordinates this club?"
+        is_anaphoric_club_ref = bool(re.search(r"\b(?:this|that|the)\s+club\b", query, re.I)) and not re.search(
+            r"\b(?:all|other|remaining|list|show\s+all)\b", query, re.I
+        )
+        if not matched_id and (not self._is_general_clubs_query(query) or is_anaphoric_club_ref):
             is_other_entity_q = bool(re.search(
                 r"\b(mlrit|college|admission|admissions|cse|ece|eee|aiml|mech|mechanical|aero|aeronautical|"
                 r"diploma|b\.?tech|m\.?tech|mba|hostel|transport|fee|fees|cutoff|rank|syllabus|exam|placement|placements)\b",

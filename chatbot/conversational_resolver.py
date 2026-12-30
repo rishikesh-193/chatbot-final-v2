@@ -972,10 +972,14 @@ class ConversationalIntelligenceResolver:
             }
 
         # F. Short "Why?" / "How?" / "Explain that?" / "Is that really true?" anchored directly on prior answer
+        # Only match genuinely short explanatory probes — never full action queries like
+        # "How can I join?" or "What activities do they conduct?".
         is_pure_explanatory_followup = bool(
             re.match(
-                r"^(?:why|how|really|is\s+that\s+really\s+true|is\s+that\s+true|explain(?:\s+that|\s+this|\s+more)?|"
-                r"can\s+you\s+explain(?:\s+that|\s+more)?|on\s+what\s+basis)\b",
+                r"^(?:why(?:\s+is\s+that|\s+so|\s+do\s+you\s+say\s+that)?|"
+                r"how(?:\s+so|\s+come|\s+is\s+that|\s+does\s+that\s+work)?|"
+                r"really|is\s+that\s+(?:really\s+)?true|is\s+that\s+true|"
+                r"explain(?:\s+(?:that|this|more))?|can\s+you\s+explain(?:\s+(?:that|this|more))?|on\s+what\s+basis)$",
                 q_low,
             )
         )

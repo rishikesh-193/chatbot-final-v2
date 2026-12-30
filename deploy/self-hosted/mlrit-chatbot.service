@@ -1,0 +1,26 @@
+[Unit]
+Description=MLRIT Chatbot FastAPI Gateway (Provider-Independent RAG Backend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/mlrit-chatbot/chatbot
+EnvironmentFile=/etc/mlrit-chatbot/chatbot.env
+Environment=HOST=127.0.0.1
+Environment=PORT=8001
+Environment=ANONYMIZED_TELEMETRY=False
+Environment=HF_HUB_OFFLINE=1
+ExecStart=/opt/mlrit-chatbot-venv/bin/python -u main.py
+Restart=always
+RestartSec=5
+TimeoutStartSec=120
+StandardOutput=journal
+StandardError=journal
+MemoryHigh=2000M
+MemoryMax=3000M
+
+[Install]
+WantedBy=multi-user.target

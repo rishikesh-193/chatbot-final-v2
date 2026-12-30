@@ -44,19 +44,131 @@ CORS_ORIGINS = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "*").spli
 # Toggle per-request latency reporting without any code change.
 ENABLE_PROFILING = os.getenv("ENABLE_PROFILING", "false").strip().lower() in ("1", "true", "yes")
 
-# Phase 6: max number of Groq requests in flight at once, across every call
-# site (RAG answers, batched multi-question answers, website-content
-# summaries, streaming). Keeps the app under the account's RPM under load
-# without disabling or changing the Groq SDK's own retry behavior — see
-# groq_metrics.py.
-GROQ_MAX_CONCURRENCY = int(os.getenv("GROQ_MAX_CONCURRENCY", "4"))
+# Provider-independent LLM orchestration settings
+LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
+GROQ_MODEL = os.getenv("GROQ_MODEL", LLM_MODEL) or "openai/gpt-oss-20b"
+
+
+def _default_llm_mode() -> str:
+    explicit = os.getenv("LLM_MODE", "").strip().lower()
+    if explicit:
+        return explicit
+    # Backward compatibility: existing deployments that only set GROQ_API_KEY
+    # continue running in exact Groq-only mode unless self-hosted/hybrid env vars
+    # are explicitly configured.
+    if os.getenv("LLM_PRIMARY_PROVIDER") or os.getenv("LLM_SECONDARY_PROVIDER"):
+        return "hybrid"
+    if GROQ_API_KEY:
+        return "groq"
+    if os.getenv("OLLAMA_MODEL") or os.getenv("VLLM_BASE_URL"):
+        return "self_hosted"
+    return "groq"
+
+
+LLM_MODE = _default_llm_mode()
+LLM_PRIMARY_PROVIDER = os.getenv(
+    "LLM_PRIMARY_PROVIDER",
+    "ollama" if LLM_MODE == "self_hosted" else "groq",
+).strip().lower()
+LLM_SECONDARY_PROVIDER = os.getenv(
+    "LLM_SECONDARY_PROVIDER",
+    "ollama" if LLM_MODE == "hybrid" and LLM_PRIMARY_PROVIDER != "ollama" else "",
+).strip().lower()
+
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gpt-oss:20b").strip()
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))
+OLLAMA_NUM_GPU = os.getenv("OLLAMA_NUM_GPU", "").strip()
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "5m").strip()
+OLLAMA_THINK_LEVEL = os.getenv("OLLAMA_THINK_LEVEL", "low").strip().lower()
+
+VLLM_BASE_URL = os.getenv("VLLM_BASE_URL", "http://127.0.0.1:8002/v1").strip().rstrip("/")
+VLLM_MODEL = os.getenv("VLLM_MODEL", "openai/gpt-oss-20b").strip()
+VLLM_API_KEY = os.getenv("VLLM_API_KEY", "").strip()
+
+LLM_MAX_OUTPUT_TOKENS = max(128, min(8192, int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "1536"))))
+LLM_MAX_CONTEXT_CHARS = max(1000, min(32000, int(os.getenv("LLM_MAX_CONTEXT_CHARS", "3500"))))
+LLM_TEMPERATURE = max(0.0, min(1.5, float(os.getenv("LLM_TEMPERATURE", "0.2"))))
+
+LLM_REQUEST_TIMEOUT_SECONDS = max(5.0, float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "120")))
+GROQ_REQUEST_TIMEOUT_SECONDS = max(3.0, float(os.getenv("GROQ_REQUEST_TIMEOUT_SECONDS", "12.0")))
+GROQ_MAX_CONCURRENCY = max(1, int(os.getenv("GROQ_MAX_CONCURRENCY", "4")))
+LLM_MAX_CONCURRENT_REQUESTS = max(1, int(os.getenv("LLM_MAX_CONCURRENT_REQUESTS", "2")))
+LLM_MAX_QUEUE_SIZE = max(1, int(os.getenv("LLM_MAX_QUEUE_SIZE", "30")))
+LLM_QUEUE_TIMEOUT_SECONDS = max(1.0, float(os.getenv("LLM_QUEUE_TIMEOUT_SECONDS", "30.0")))
+LLM_CIRCUIT_FAILURE_THRESHOLD = max(1, int(os.getenv("LLM_CIRCUIT_FAILURE_THRESHOLD", "3")))
+LLM_CIRCUIT_COOLDOWN_SECONDS = max(2.0, float(os.getenv("LLM_CIRCUIT_COOLDOWN_SECONDS", "30.0")))
+
+LLM_ENABLE_FAILOVER = os.getenv("LLM_ENABLE_FAILOVER", "true").strip().lower() in ("1", "true", "yes")
+LLM_ENABLE_RESPONSE_CACHE = os.getenv("LLM_ENABLE_RESPONSE_CACHE", "false").strip().lower() in ("1", "true", "yes")
+LLM_ENABLE_METRICS = os.getenv("LLM_ENABLE_METRICS", "true").strip().lower() in ("1", "true", "yes")
+
+DIAGNOSTICS_API_KEY = os.getenv("DIAGNOSTICS_API_KEY", os.getenv("ADMIN_API_KEY", "")).strip()
+DIAGNOSTICS_ALLOW_LOCALHOST = os.getenv("DIAGNOSTICS_ALLOW_LOCALHOST", "true").strip().lower() in ("1", "true", "yes")
 
 # RAG Settings
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
 MAX_RETRIEVAL_DOCS = 4
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
-LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
+
+
+def _is_valid_http_url(url: str) -> bool:
+    if not url:
+        return False
+    lower = url.lower()
+    return lower.startswith("http://") or lower.startswith("https://")
+
+
+def validate_llm_config() -> dict:
+    """Validate LLM operating mode, providers, endpoints, and credential needs at startup."""
+    errors = []
+    warnings = []
+    valid_modes = {"groq", "self_hosted", "hybrid"}
+    valid_providers = {"groq", "ollama", "vllm"}
+
+    if LLM_MODE not in valid_modes:
+        errors.append(f"Invalid LLM_MODE='{LLM_MODE}'. Expected one of: groq, self_hosted, hybrid.")
+
+    if LLM_PRIMARY_PROVIDER not in valid_providers:
+        errors.append(f"Invalid LLM_PRIMARY_PROVIDER='{LLM_PRIMARY_PROVIDER}'. Expected one of: groq, ollama, vllm.")
+
+    if LLM_SECONDARY_PROVIDER and LLM_SECONDARY_PROVIDER not in valid_providers:
+        errors.append(f"Invalid LLM_SECONDARY_PROVIDER='{LLM_SECONDARY_PROVIDER}'. Expected empty or: groq, ollama, vllm.")
+
+    if LLM_MODE == "self_hosted":
+        if LLM_PRIMARY_PROVIDER == "groq" or LLM_SECONDARY_PROVIDER == "groq":
+            errors.append("Incompatible configuration: LLM_MODE='self_hosted' cannot use 'groq' as primary or secondary provider.")
+    elif LLM_MODE == "hybrid":
+        if LLM_ENABLE_FAILOVER and not LLM_SECONDARY_PROVIDER:
+            warnings.append("LLM_MODE='hybrid' with empty LLM_SECONDARY_PROVIDER has no secondary failover target.")
+        if LLM_SECONDARY_PROVIDER and LLM_SECONDARY_PROVIDER == LLM_PRIMARY_PROVIDER:
+            errors.append(f"Incompatible configuration: primary and secondary providers cannot both be '{LLM_PRIMARY_PROVIDER}'.")
+    elif LLM_MODE == "groq":
+        if not GROQ_API_KEY:
+            warnings.append(
+                "GROQ_API_KEY is not set in LLM_MODE='groq'. LLM-dependent responses will fall back "
+                "deterministically until configured (or set LLM_MODE=self_hosted)."
+            )
+
+    if LLM_PRIMARY_PROVIDER == "groq" and LLM_MODE == "hybrid" and not GROQ_API_KEY:
+        warnings.append("GROQ_API_KEY is empty while primary provider is 'groq' — hybrid mode will fail over to secondary provider.")
+    if LLM_SECONDARY_PROVIDER == "groq" and LLM_MODE == "hybrid" and not GROQ_API_KEY:
+        warnings.append("GROQ_API_KEY is empty while secondary provider is 'groq' — failover to Groq will be unavailable.")
+
+    if "ollama" in (LLM_PRIMARY_PROVIDER, LLM_SECONDARY_PROVIDER) and not _is_valid_http_url(OLLAMA_BASE_URL):
+        errors.append(f"Invalid OLLAMA_BASE_URL='{OLLAMA_BASE_URL}'. Must start with http:// or https://.")
+    if "vllm" in (LLM_PRIMARY_PROVIDER, LLM_SECONDARY_PROVIDER) and not _is_valid_http_url(VLLM_BASE_URL):
+        errors.append(f"Invalid VLLM_BASE_URL='{VLLM_BASE_URL}'. Must start with http:// or https://.")
+
+    return {
+        "valid": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "mode": LLM_MODE,
+        "primary_provider": LLM_PRIMARY_PROVIDER,
+        "secondary_provider": LLM_SECONDARY_PROVIDER if LLM_MODE == "hybrid" else "",
+    }
 
 # Hybrid retrieval (BM25 keyword index + re-ranking) settings
 BM25_INDEX_PATH = os.getenv("BM25_INDEX_PATH", os.path.join(CHROMA_PERSIST_DIR, "bm25_index.pkl"))

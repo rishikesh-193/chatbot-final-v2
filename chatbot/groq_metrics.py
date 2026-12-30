@@ -190,9 +190,17 @@ def groq_call_scope(profiler=None, label: str = "invoke") -> _GroqCallScope:
 
 
 async def call_groq(fn, *args, profiler=None, label: str = "invoke", **kwargs):
-    """Async entry point — runs one blocking Groq SDK call off the event loop thread,
-    under the shared concurrency gate, with bounded retry (<= 2.5s) and fast fail-over
-    to deterministic/RAG fallback on longer HTTP 429 cooldowns."""
+    """Async entry point — runs one blocking LLM call off the event loop thread.
+
+    When `fn` is bound to `ManagedChatLLM` (`llm_provider.py`), concurrency gates,
+    bounded queueing, circuit breakers, failover, and metrics are handled inside
+    `LLMManager`, so we dispatch directly via `asyncio.to_thread` without acquiring
+    the legacy Groq-only semaphore (which would misroute `self_hosted` requests).
+    """
+    bound_self = getattr(fn, "__self__", None)
+    if getattr(bound_self, "is_managed_llm", False):
+        return await asyncio.to_thread(fn, *args, **kwargs)
+
     def _run():
         with groq_call_scope(profiler, label) as scope:
             try:
@@ -207,3 +215,6 @@ async def call_groq(fn, *args, profiler=None, label: str = "invoke", **kwargs):
                 raise
 
     return await asyncio.to_thread(_run)
+
+
+call_llm = call_groq

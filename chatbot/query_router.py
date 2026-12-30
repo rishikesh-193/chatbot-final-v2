@@ -953,7 +953,8 @@ class QueryRouter:
         if any(re.search(r"\b" + re.escape(w) + r"\b", q) for w in subtopic_blockers):
             return False
 
-        dept = self.extract_department(q)
+        # Pass original query casing so uppercase department tokens like "IT" are preserved.
+        dept = self.extract_department(query)
         if not dept:
             return False
 

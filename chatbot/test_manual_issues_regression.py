@@ -230,8 +230,9 @@ class ManualIssuesRegressionTests(unittest.TestCase):
             ("Tell about CSE-CS", "cyber security", None),
             ("Tell about ECE", "electronics", "ece"),
             ("Tell about EEE", "electrical", "eee"),
-            ("Tell about IT", "information technology", None),
-            ("Tell about CSIT", "computer science", None),
+            # IT and CSIT were restored in lib/departments.ts with active /departments/it and /departments/csit routes
+            ("Tell about IT", "information technology", "it"),
+            ("Tell about CSIT", "computer science", "csit"),
             ("Tell about Mechanical", "mechanical", "mechanical"),
             ("Tell about Aeronautical", "aeronautical", "aeronautical"),
             ("Tell about MBA", "business administration", "mba"),

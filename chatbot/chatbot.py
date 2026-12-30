@@ -48,6 +48,12 @@ from pathlib import Path
 from data_paths import validate_data_files, FRONTEND_ROOT
 from profiler import RequestProfiler, get_noop_profiler, REQUEST_PIPELINE_STAGES
 from live_website import LiveWebsiteManager
+from llm_provider import (
+    did_request_use_llm,
+    get_llm_manager,
+    reset_request_llm_flag,
+    restore_request_llm_flag,
+)
 from live_faculty import LiveFacultyResolver, normalize_dept_key
 from clubs_resolver import ClubsResolver
 from committees_resolver import CommitteesResolver
@@ -239,6 +245,7 @@ class CollegeAssistant:
         # questions ("placements", "who is the CSE HOD") are then answered
         # without re-running routing, retrieval, or any LLM call at all.
         self._response_cache: "OrderedDict[str, Tuple[Dict[str, Any], float]]" = OrderedDict()
+        self._kb_version: int = 0
         self._syllabus_state: Dict[str, Dict[str, Any]] = {}
         self._last_syllabus_context: Dict[str, Dict[str, Any]] = {}
         self._CACHE_TTL_SECONDS = 600
@@ -610,16 +617,35 @@ class CollegeAssistant:
         is_confirm_phrase = bool(
             self._SYLLABUS_CONFIRM_RE.match(re.sub(r"[^\w\s]", " ", message.lower()).strip())
         )
-        cache_key = None
+        norm_cache_q = None
         if not conversation_history and not has_session_ctx and not is_confirm_phrase:
-            cache_key = re.sub(r"\s+", " ", message.strip().lower())
-            cached = self._cache_get(cache_key)
+            norm_cache_q = re.sub(r"\s+", " ", message.strip().lower())
+            llm_mgr = get_llm_manager()
+            cached = self._cache_get(f"det::{norm_cache_q}")
+            if cached is None and llm_mgr.settings.enable_response_cache:
+                llm_key = f"llm::{llm_mgr.active_model_signature()}::{self._kb_version}::{norm_cache_q}"
+                cached = self._cache_get(llm_key)
             if cached is not None:
                 logger.info(f"[Session: {session_id}] Response cache hit for '{message[:60]}'")
+                llm_mgr.record_chat_request(deterministic=True, cache_hit=True)
                 profiler.finalize(REQUEST_PIPELINE_STAGES)
                 profiler.report()
                 return dict(cached)
 
+        req_token = reset_request_llm_flag()
+        try:
+            return await self._chat_uncached(message, session_id, conversation_history, profiler, norm_cache_q)
+        finally:
+            restore_request_llm_flag(req_token)
+
+    async def _chat_uncached(
+        self,
+        message: str,
+        session_id: str,
+        conversation_history: Optional[List[Dict[str, str]]],
+        profiler: RequestProfiler,
+        norm_cache_q: Optional[str],
+    ) -> Dict[str, Any]:
         # ─── EAMCET/Admission-Rank Priority ─────────────────────────────────────────
         # Rank + category + gender + branch are frequently spread across separate
         # sentences ("I got 18000 rank in EAMCET. I am male OC. Can I get CSE?").
@@ -647,8 +673,11 @@ class CollegeAssistant:
                 with profiler.stage("Response Format"):
                     result = self._attach_entities(result)
                     result = self._append_followups(result, norm_message)
-                if cache_key is not None:
-                    self._cache_set(cache_key, result)
+                used_llm = did_request_use_llm()
+                llm_mgr = get_llm_manager()
+                llm_mgr.record_chat_request(deterministic=not used_llm)
+                if norm_cache_q is not None and not used_llm:
+                    self._cache_set(f"det::{norm_cache_q}", result)
                 profiler.finalize(REQUEST_PIPELINE_STAGES)
                 profiler.report()
                 return result
@@ -751,14 +780,22 @@ class CollegeAssistant:
             followup_context = sub_queries[-1] if sub_queries else message
             result = self._append_followups(result, followup_context)
 
+        used_llm = did_request_use_llm()
+        llm_mgr = get_llm_manager()
+        llm_mgr.record_chat_request(deterministic=not used_llm)
+
         if (
-            cache_key is not None
+            norm_cache_q is not None
             and not result.get("syllabus_ui")
             and not result.get("clubs_ui")
             and result.get("query_type") != "academic"
             and not self._syllabus_state.get(session_id)
         ):
-            self._cache_set(cache_key, result)
+            if not used_llm:
+                self._cache_set(f"det::{norm_cache_q}", result)
+            elif llm_mgr.settings.enable_response_cache:
+                llm_key = f"llm::{llm_mgr.active_model_signature()}::{self._kb_version}::{norm_cache_q}"
+                self._cache_set(llm_key, result)
 
         profiler.finalize(REQUEST_PIPELINE_STAGES)
         profiler.report()
@@ -805,6 +842,7 @@ class CollegeAssistant:
             q.put({"type": "token", "text": piece})
 
         def worker() -> None:
+            stream_tok = reset_request_llm_flag()
             try:
                 result = asyncio.run(
                     self._route_message(message, session_id, conversation_history, on_token=on_token, profiler=profiler)
@@ -814,6 +852,7 @@ class CollegeAssistant:
                     result = self._attach_entities(result)
                     result = self._append_followups(result, message)
                 final_result.update(result)
+                get_llm_manager().record_chat_request(deterministic=not did_request_use_llm())
             except Exception as e:
                 logger.error(f"[Session: {session_id}] chat_stream worker failed: {e}", exc_info=True)
                 final_result.update({
@@ -822,6 +861,7 @@ class CollegeAssistant:
                     "confidence": 0.0, "query_type": "general",
                 })
             finally:
+                restore_request_llm_flag(stream_tok)
                 profiler.finalize(REQUEST_PIPELINE_STAGES)
                 profiler.report()
                 q.put(SENTINEL)
@@ -1216,6 +1256,7 @@ class CollegeAssistant:
 
             def _invalidate_caches_on_web_change():
                 self._response_cache.clear()
+                self._kb_version += 1
                 if self.rag_engine:
                     self.rag_engine.clear_retrieval_cache()
 
@@ -1571,15 +1612,18 @@ class CollegeAssistant:
             if abbr_result is not None:
                 return abbr_result
 
+        clubs_result = self.clubs_resolver.resolve_query(message, session_id, conversation_history)
+        if clubs_result is None and raw_message != message:
+            clubs_result = self.clubs_resolver.resolve_query(raw_message, session_id, conversation_history)
+        if clubs_result is not None:
+            return clubs_result
+
+        if self.conversational_resolver is not None:
             followup_result = await self.conversational_resolver.resolve_contextual_followup(
                 message, session_id, conversation_history, profiler=profiler
             )
             if followup_result is not None:
                 return followup_result
-
-        clubs_result = self.clubs_resolver.resolve_query(message, session_id, conversation_history)
-        if clubs_result is not None:
-            return clubs_result
 
         committees_result = self.committees_resolver.resolve_query(message, session_id, conversation_history)
         if committees_result is not None:
@@ -1666,7 +1710,9 @@ class CollegeAssistant:
         # Exact bare department names ("cse", "mba", "it") win immediately so short tokens
         # never false-positive as a substring inside faculty surnames.
         if self.query_router.is_bare_department_query(message):
-            return await self._handle_department_overview(message, session_id, conversation_history, on_token=on_token, profiler=profiler)
+            return await self._handle_department_overview(
+                message, session_id, conversation_history, on_token=on_token, profiler=profiler, defer_llm=defer_llm
+            )
 
         # ─── Admission Rank / Cutoff Intercept ─────────────────────────────────────────
         # Runs before department/HOD classification so a query like "EAMCET ranking
@@ -1888,7 +1934,9 @@ class CollegeAssistant:
 
         # ─── Non-Bare Department Overview ───────────────────────────────────────────────
         if self.query_router.is_department_overview_query(message):
-            return await self._handle_department_overview(message, session_id, conversation_history, on_token=on_token, profiler=profiler)
+            return await self._handle_department_overview(
+                message, session_id, conversation_history, on_token=on_token, profiler=profiler, defer_llm=defer_llm
+            )
 
         # 3. Department & general faculty listing: "Show AIML faculty", "List ECE professors", or bare "faculty"
         if re.search(r"\b(faculty|professors?|staff)\b", query_lower) and not is_hod_query:
@@ -3374,8 +3422,14 @@ class CollegeAssistant:
             ).lower()
 
         if active_state is None and conversation_history:
+            is_delivered_syllabus_msg = (
+                "subjects included:" in last_asst_low
+                or "explore other regulations" in last_asst_low
+                or "/syllabus/" in last_asst_low
+            )
             asst_asks_syllabus = (
-                "regulation" in last_asst_low
+                not is_delivered_syllabus_msg
+                and "regulation" in last_asst_low
                 and "department" in last_asst_low
                 and "semester" in last_asst_low
             )
@@ -4302,6 +4356,7 @@ class CollegeAssistant:
         conversation_history: List[Dict[str, str]],
         on_token: Optional[Any] = None,
         profiler: Optional[RequestProfiler] = None,
+        defer_llm: bool = False,
     ) -> Dict[str, Any]:
         """
         Handle department overview queries ("cse", "tell about cse", "tell me about
@@ -4378,7 +4433,12 @@ class CollegeAssistant:
         wants_detailed_dept = bool(
             re.search(r"\b(?:complete|full|all\s+details|detailed|everything|labs?|laboratories|facilit(?:y|ies)|hod|head|achievements?)\b", message, re.I)
         )
-        wants_hod_overview = bool(re.search(r"\b(?:hod|head)\b", message, re.I)) or wants_detailed_dept
+        # Standalone single-department overviews include a concise 1-line HOD and 1-line
+        # Labs summary; deferred multi-intent or fee/UG-scoped parts keep them omitted.
+        include_summary_hod_labs = not defer_llm and not re.search(
+            r"\b(?:undergraduate|undergrad|ug|fee|fees)\b", message, re.I
+        )
+        wants_hod_overview = bool(re.search(r"\b(?:hod|head)\b", message, re.I)) or wants_detailed_dept or include_summary_hod_labs
         wants_pg_overview = bool(re.search(r"\b(?:m\.?\s*tech|mtech|postgraduate|pg)\b", message, re.I))
         vision = (dept_rec.get("vision") or "").strip().replace("\\'", "'").replace('\\"', '"')
         if intro:
@@ -4433,11 +4493,11 @@ class CollegeAssistant:
                 )
                 bullets.append(f"- **Head of Department (HOD):** {hod_link} ({role})")
 
-        if wants_detailed_dept:
+        if wants_detailed_dept or include_summary_hod_labs:
             with profiler.stage("Labs Lookup"):
                 labs = self.labs_directory.get_labs_for_department(lookup_key or dept_key) if (lookup_key or dept_key) else None
             if labs:
-                top_labs = ", ".join(l["name"] for l in labs[:4] if isinstance(l, dict) and l.get("name"))
+                top_labs = ", ".join(l["name"] for l in labs[:3] if isinstance(l, dict) and l.get("name"))
                 lab_line = f"{len(labs)} specialized laboratories" + (f" (including {top_labs})" if top_labs else "")
                 bullets.append(f"- **Facilities & Laboratories:** {lab_line}")
 
@@ -4643,6 +4703,11 @@ class CollegeAssistant:
 
     def get_health_info(self) -> Dict[str, Any]:
         """Return health and status information."""
+        llm_summary = {}
+        try:
+            llm_summary = get_llm_manager().get_health_summary(probe_local=False)
+        except Exception:
+            pass
         try:
             vector_count = self.vector_store.get_collection_count()
             from pdf_processor import scan_pdfs
@@ -4653,6 +4718,10 @@ class CollegeAssistant:
                 "pdf_count": len(pdf_list),
                 "pdf_dir": PDF_DIR,
                 "chroma_dir": CHROMA_PERSIST_DIR,
+                "llm_mode": llm_summary.get("llm_mode"),
+                "primary_provider": llm_summary.get("primary_provider"),
+                "secondary_provider": llm_summary.get("secondary_provider"),
+                "llm_ready": llm_summary.get("llm_ready"),
             }
         except Exception as e:
             return {
@@ -4660,4 +4729,8 @@ class CollegeAssistant:
                 "error": str(e),
                 "vector_count": 0,
                 "pdf_count": 0,
+                "llm_mode": llm_summary.get("llm_mode"),
+                "primary_provider": llm_summary.get("primary_provider"),
+                "secondary_provider": llm_summary.get("secondary_provider"),
+                "llm_ready": llm_summary.get("llm_ready"),
             }

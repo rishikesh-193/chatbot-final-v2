@@ -80,8 +80,13 @@ FastAPI + Uvicorn (127.0.0.1:8001 — systemd managed, `chatbot/main.py`)
 
 ### Prerequisites
 - Node.js `>= 20.9.0` and `npm`
-- Python `3.11+` (Windows / Linux / macOS)
+- **Python `3.11`–`3.13`** (tested on Windows `3.13.14` and Ubuntu `24.04` / Docker `3.12`)
 - A Groq API key (`GROQ_API_KEY`)
+
+### Dependency Files Overview
+- `chatbot/requirements.txt` — Cross-platform direct runtime bounds (`chromadb>=1.0`, `langchain>=1.0`, `fastapi>=0.115`, `pydantic>=2.10`).
+- `chatbot/requirements-ec2.lock` — Exact frozen full lockfile verified on Windows Python `3.13.14`.
+- `deploy/demo/requirements-ec2-linux.txt` — Exact Linux EC2 frozen lockfile (installed after CPU-only `torch` via `deploy/demo/setup-ec2.sh`).
 
 ### Setup & Run
 1. **Install frontend dependencies:**
@@ -95,9 +100,11 @@ FastAPI + Uvicorn (127.0.0.1:8001 — systemd managed, `chatbot/main.py`)
    python -m venv .venv
    # Windows PowerShell:
    .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt        # or: pip install -r requirements-ec2.lock
    # Linux / macOS:
    # source .venv/bin/activate
-   pip install -r requirements.txt
+   # pip install torch --index-url https://download.pytorch.org/whl/cpu
+   # pip install -r requirements.txt
    ```
 4. **Create `chatbot/.env` from `chatbot/.env.example`** and set `GROQ_API_KEY`.
 5. **Start both services:**

@@ -10,3 +10,15 @@ indexes/__pycache__/
 ingest/__pycache__/
 *.log
 
+# Never commit local model weights, GGUF/safetensors blobs, or model runtime caches
+*.gguf
+*.ggml
+*.safetensors
+*.bin
+*.pt
+*.pth
+models/
+ollama_models/
+.ollama/
+huggingface_cache/
+

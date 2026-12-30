@@ -774,6 +774,7 @@ class LiveWebsiteManager:
         self._on_content_changed = on_content_changed
 
         self._lock = threading.RLock()
+        self._index_write_lock = threading.Lock()
         self._discovery_lock = threading.Lock()
         self._faculty_fetch_lock = threading.Lock()
         self._inflight_urls: Dict[str, threading.Event] = {}
@@ -1156,6 +1157,16 @@ class LiveWebsiteManager:
         self._bg_stop_event.set()
 
     def _safe_discover_loop(self, periodic: bool = True) -> None:
+        # Defer initial background crawl briefly so immediate post-startup health
+        # and deterministic requests (syllabus, clubs, FAQ) never contend with
+        # cold ChromaDB/SentenceTransformer indexing. Synchronous discover_site()
+        # remains immediate when called directly or by tests.
+        try:
+            startup_delay = max(0.0, float(os.getenv("LIVE_WEB_STARTUP_DELAY_SECONDS", "10.0")))
+        except ValueError:
+            startup_delay = 10.0
+        if startup_delay > 0.0 and self._bg_stop_event.wait(startup_delay):
+            return
         try:
             self.discover_site(force=False, max_pages=min(LIVE_WEB_MAX_DISCOVER_PAGES, 45))
         except Exception as e:
@@ -1358,9 +1369,12 @@ class LiveWebsiteManager:
                 for ph in (extracted_ext.get("phones") or []):
                     if ph not in self.discovered_resources["phones"]:
                         self.discovered_resources["phones"].append(ph)
-            if changed:
-                self._index_page_chunks(rec, rebuild_bm25=rebuild_bm25)
             self._save_manifest()
+
+        # Run ChromaDB embedding + BM25 rebuild outside self._lock so concurrent
+        # deterministic lookups / cache hits never block behind CPU embedding.
+        if changed:
+            self._index_page_chunks(rec, rebuild_bm25=rebuild_bm25)
 
         if changed and self._on_content_changed:
             try:
@@ -1403,11 +1417,12 @@ class LiveWebsiteManager:
                 pass
 
     def _delete_page_chunks(self, url: str) -> None:
-        if self._chroma is not None:
-            try:
-                self._chroma._collection.delete(where={"source_url": url})
-            except Exception as e:
-                logger.warning(f"LiveWebsite failed to delete Chroma chunks for {url}: {e}")
+        with self._index_write_lock:
+            if self._chroma is not None:
+                try:
+                    self._chroma._collection.delete(where={"source_url": url})
+                except Exception as e:
+                    logger.warning(f"LiveWebsite failed to delete Chroma chunks for {url}: {e}")
         self._rebuild_live_bm25()
 
     def _split_heading_aware(self, rec: PageRecord, splitter: RecursiveCharacterTextSplitter) -> List[Document]:
@@ -1445,22 +1460,23 @@ class LiveWebsiteManager:
     def _index_page_chunks(self, rec: PageRecord, rebuild_bm25: bool = True) -> None:
         if not rec.text:
             return
-        if self._chroma is not None:
-            try:
-                self._chroma._collection.delete(where={"source_url": rec.url})
-            except Exception:
-                pass
-            splitter = RecursiveCharacterTextSplitter(
-                chunk_size=CHUNK_SIZE,
-                chunk_overlap=CHUNK_OVERLAP,
-                separators=["\n\n", "\n", ". ", " ", ""],
-            )
-            chunks = self._split_heading_aware(rec, splitter)
-            if chunks:
+        with self._index_write_lock:
+            if self._chroma is not None:
                 try:
-                    self._chroma.add_documents(chunks)
-                except Exception as e:
-                    logger.warning(f"LiveWebsite Chroma add failed for {rec.url}: {e}")
+                    self._chroma._collection.delete(where={"source_url": rec.url})
+                except Exception:
+                    pass
+                splitter = RecursiveCharacterTextSplitter(
+                    chunk_size=CHUNK_SIZE,
+                    chunk_overlap=CHUNK_OVERLAP,
+                    separators=["\n\n", "\n", ". ", " ", ""],
+                )
+                chunks = self._split_heading_aware(rec, splitter)
+                if chunks:
+                    try:
+                        self._chroma.add_documents(chunks)
+                    except Exception as e:
+                        logger.warning(f"LiveWebsite Chroma add failed for {rec.url}: {e}")
         if rebuild_bm25:
             self._rebuild_live_bm25()
 
@@ -1472,12 +1488,15 @@ class LiveWebsiteManager:
             chunk_overlap=CHUNK_OVERLAP,
             separators=["\n\n", "\n", ". ", " ", ""],
         )
+        with self._lock:
+            pages_snapshot = list(self.pages.values())
         all_docs: List[Document] = []
-        for rec in self.pages.values():
+        for rec in pages_snapshot:
             if rec.deleted or not rec.text:
                 continue
             all_docs.extend(self._split_heading_aware(rec, splitter))
-        self._live_bm25.rebuild(all_docs)
+        with self._index_write_lock:
+            self._live_bm25.rebuild(all_docs)
 
     def get_live_faculty_with_status(
         self,

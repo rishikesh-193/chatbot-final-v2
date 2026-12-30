@@ -1,0 +1,79 @@
+# Architecture A: Single-Server Self-Hosted MLRIT Chatbot + Ollama (GPT-OSS-20B)
+# Ollama runs strictly on an internal Docker network (not published to the public internet).
+# Model weights (ollama_models) and ChromaDB vectors/caches (chroma_data) remain persistent.
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: mlrit-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+      - OLLAMA_KEEP_ALIVE=10m
+      - OLLAMA_NUM_PARALLEL=2
+      - OLLAMA_MAX_LOADED_MODELS=1
+    # Remove/comment the `deploy` block below only on CPU-only hosts without nvidia-container-toolkit
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - mlrit_internal
+
+  chatbot-api:
+    build:
+      context: ../../chatbot
+      dockerfile: Dockerfile
+    container_name: mlrit-chatbot-api
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+    env_file:
+      - ../../chatbot/.env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8001
+      - LLM_MODE=self_hosted
+      - LLM_PRIMARY_PROVIDER=ollama
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=gpt-oss:20b
+      - OLLAMA_THINK_LEVEL=low
+      - OLLAMA_NUM_CTX=4096
+      - LLM_MAX_OUTPUT_TOKENS=1536
+      - LLM_MAX_CONCURRENT_REQUESTS=2
+      - LLM_MAX_QUEUE_SIZE=30
+      - CHROMA_PERSIST_DIR=/app/chroma_db
+      - PDF_DIR=/app/pdfs
+      - HF_HUB_OFFLINE=1
+    ports:
+      # Bind only to loopback so Nginx handles TLS, rate limits, and blocks /diagnostics
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - chroma_data:/app/chroma_db
+      - ../../chatbot/pdfs:/app/pdfs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - mlrit_internal
+
+volumes:
+  ollama_models:
+  chroma_data:
+
+networks:
+  mlrit_internal:
+    driver: bridge

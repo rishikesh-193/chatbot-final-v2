@@ -98,6 +98,8 @@ const rawChatbotEnvUrl =
   (process.env.NODE_ENV === 'production' ? '/chatbot-api' : 'http://127.0.0.1:8001');
 
 const CHATBOT_URL = rawChatbotEnvUrl.trim().replace(/\/+$/, '');
+const rawTimeoutMs = Number(process.env.NEXT_PUBLIC_CHATBOT_TIMEOUT_MS);
+const CHATBOT_TIMEOUT_MS = Number.isFinite(rawTimeoutMs) && rawTimeoutMs >= 10000 ? rawTimeoutMs : 125000;
 
 const PROMO_DISMISSED_KEY = 'mlrit_chat_promo_dismissed';
 
@@ -777,7 +779,7 @@ export default function Chatbot({ brochureUrl = DEFAULT_BROCHURE }: { brochureUr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text, session_id: sessionId }),
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(CHATBOT_TIMEOUT_MS),
       });
 
       if (!res.ok) {

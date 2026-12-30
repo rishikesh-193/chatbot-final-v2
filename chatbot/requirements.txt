@@ -1,17 +1,26 @@
-fastapi==0.111.0
-uvicorn[standard]==0.29.0
-python-dotenv==1.0.1
-langchain==0.2.5
-langchain-groq==0.1.6
-langchain-huggingface==0.0.3
-langchain-community==0.2.5
-langchain-chroma==0.1.2
-chromadb==0.4.24
-pypdf==4.2.0
-pydantic==2.7.4
-python-multipart==0.0.9
-aiofiles==23.2.1
-tiktoken==0.7.0
-sentence-transformers>=2.2.0
+# Tested on Python 3.11 - 3.13 (verified on Windows Python 3.13.14 and Ubuntu 24.04 / Docker Python 3.12)
+#
+# On Linux / Docker / AWS EC2, install CPU-only PyTorch first to avoid multi-GB CUDA downloads:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#
+# Exact frozen lockfiles (verified working with ChromaDB + Hybrid RAG + Groq):
+#   - Windows / full environment: chatbot/requirements-ec2.lock
+#   - Linux EC2 (install CPU torch first): deploy/demo/requirements-ec2-linux.txt
+
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+python-dotenv>=1.0.1,<2.0.0
+langchain>=1.0.0,<2.0.0
+langchain-groq>=1.0.0,<2.0.0
+langchain-huggingface>=1.0.0,<2.0.0
+langchain-community>=0.4.0,<1.0.0
+langchain-chroma>=1.0.0,<2.0.0
+chromadb>=1.0.0,<2.0.0
+pypdf>=5.0.0,<7.0.0
+pydantic>=2.10.0,<3.0.0
+python-multipart>=0.0.20,<1.0.0
+aiofiles>=24.1.0
+tiktoken>=0.8.0,<1.0.0
+sentence-transformers>=3.0.0,<6.0.0
 rank-bm25==0.2.2
 httpx==0.28.1

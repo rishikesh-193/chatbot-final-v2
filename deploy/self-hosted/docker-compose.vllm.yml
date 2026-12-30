@@ -1,0 +1,75 @@
+# High-Throughput Linux GPU Deployment: vLLM (openai/gpt-oss-20b) + FastAPI Chatbot
+# Requires NVIDIA GPU with >=24 GB VRAM (recommended) and nvidia-container-toolkit.
+
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: mlrit-vllm
+    restart: unless-stopped
+    ipc: host
+    volumes:
+      - hf_models:/root/.cache/huggingface
+    environment:
+      - VLLM_API_KEY=${VLLM_API_KEY:-change_this_internal_vllm_token}
+    command: >
+      --model openai/gpt-oss-20b
+      --host 0.0.0.0
+      --port 8002
+      --max-model-len 8192
+      --gpu-memory-utilization 0.90
+      --max-num-seqs 8
+      --api-key ${VLLM_API_KEY:-change_this_internal_vllm_token}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=5)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+    networks:
+      - mlrit_internal
+
+  chatbot-api:
+    build:
+      context: ../../chatbot
+      dockerfile: Dockerfile
+    container_name: mlrit-chatbot-api
+    restart: unless-stopped
+    depends_on:
+      vllm:
+        condition: service_healthy
+    env_file:
+      - ../../chatbot/.env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8001
+      - LLM_MODE=self_hosted
+      - LLM_PRIMARY_PROVIDER=vllm
+      - VLLM_BASE_URL=http://vllm:8002/v1
+      - VLLM_MODEL=openai/gpt-oss-20b
+      - VLLM_API_KEY=${VLLM_API_KEY:-change_this_internal_vllm_token}
+      - LLM_MAX_OUTPUT_TOKENS=1536
+      - LLM_MAX_CONCURRENT_REQUESTS=4
+      - LLM_MAX_QUEUE_SIZE=40
+      - CHROMA_PERSIST_DIR=/app/chroma_db
+      - PDF_DIR=/app/pdfs
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - chroma_data:/app/chroma_db
+      - ../../chatbot/pdfs:/app/pdfs:ro
+    networks:
+      - mlrit_internal
+
+volumes:
+  hf_models:
+  chroma_data:
+
+networks:
+  mlrit_internal:
+    driver: bridge

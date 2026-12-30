@@ -1,3 +1,4 @@
+import hmac
 import json
 import logging
 import os
@@ -15,8 +16,18 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
-from config import HOST, PORT, CORS_ORIGINS, GROQ_API_KEY, WEBSITE_ROUTES
+from config import (
+    HOST,
+    PORT,
+    CORS_ORIGINS,
+    GROQ_API_KEY,
+    WEBSITE_ROUTES,
+    DIAGNOSTICS_API_KEY,
+    DIAGNOSTICS_ALLOW_LOCALHOST,
+    validate_llm_config,
+)
 from chatbot import CollegeAssistant
+from llm_provider import get_llm_manager
 from profiler import RequestProfiler
 
 # Configure logging
@@ -78,17 +89,24 @@ async def lifespan(app: FastAPI):
     """Initialize the chatbot on startup and clean up on shutdown."""
     global assistant
     logger.info("Starting MLRIT Chatbot API...")
-    if not GROQ_API_KEY:
-        # Every LLM-dependent path (RAG answers, website-content summaries, off-topic
-        # redirects) needs this. Don't crash — fast-path/direct-index answers still
-        # work without it — but make the gap impossible to miss in the logs.
-        logger.error(
-            "GROQ_API_KEY is not set. LLM-dependent responses (RAG answers, website-content "
-            "summaries, off-topic redirects) will fail at request time. Set it in chatbot/.env "
-            "(or the deployment platform's environment variables) before serving production traffic."
-        )
+    cfg_check = validate_llm_config()
+    for w in cfg_check.get("warnings", []):
+        logger.warning(f"LLM configuration warning: {w}")
+    if not cfg_check.get("valid", True):
+        err_msg = "; ".join(cfg_check.get("errors", []))
+        logger.error(f"Invalid LLM configuration: {err_msg}")
+        raise RuntimeError(f"Invalid LLM configuration: {err_msg}")
+
+    mgr = get_llm_manager()
+    logger.info(
+        "LLM orchestration ready: mode=%s chain=%s",
+        cfg_check["mode"],
+        "->".join(mgr.resolve_provider_chain()),
+    )
     try:
         assistant = CollegeAssistant()
+        if getattr(assistant, "syllabus_index", None):
+            assistant.syllabus_index.start_background_prewarm()
         logger.info("CollegeAssistant initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize CollegeAssistant: {e}")
@@ -96,6 +114,10 @@ async def lifespan(app: FastAPI):
         assistant = None
     yield
     logger.info("Shutting down MLRIT Chatbot API...")
+    try:
+        get_llm_manager().close_providers()
+    except Exception:
+        pass
 
 
 # Initialize FastAPI app
@@ -195,6 +217,33 @@ class HealthResponse(BaseModel):
     pdf_dir: str
     chroma_dir: str
     uptime_seconds: float
+    llm_mode: Optional[str] = None
+    primary_provider: Optional[str] = None
+    secondary_provider: Optional[str] = None
+    llm_ready: Optional[bool] = None
+
+
+def _require_admin_access(request: Request) -> None:
+    """Protect diagnostics and administrative endpoints against unauthorized public access."""
+    if DIAGNOSTICS_API_KEY:
+        auth_header = (request.headers.get("authorization") or "").strip()
+        bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+        x_key = (request.headers.get("x-api-key") or "").strip()
+        supplied = bearer or x_key
+        if not supplied or not hmac.compare_digest(supplied, DIAGNOSTICS_API_KEY):
+            raise HTTPException(status_code=401, detail="Unauthorized: valid admin/diagnostics API key required.")
+        return
+
+    # Key unset: allow direct loopback (or FastAPI TestClient) only unless X-Forwarded-For indicates a remote caller
+    if DIAGNOSTICS_ALLOW_LOCALHOST:
+        peer = request.client.host if request.client else ""
+        xff = (request.headers.get("x-forwarded-for") or "").strip()
+        first_xff = xff.split(",")[0].strip() if xff else ""
+        loopback_hosts = {"127.0.0.1", "::1", "testclient"}
+        if peer in loopback_hosts and (not first_xff or first_xff in loopback_hosts):
+            return
+
+    raise HTTPException(status_code=403, detail="Forbidden: diagnostics endpoint is restricted.")
 
 
 # Track startup time
@@ -389,11 +438,12 @@ async def chat_stream_endpoint(request: ChatRequest):
 
 
 @app.post("/reindex", response_model=ReindexResponse)
-async def reindex_endpoint():
+async def reindex_endpoint(request: Request):
     """
     Trigger a full reindex of all PDF documents.
     Use this after adding new PDFs to the pdfs/ directory.
     """
+    _require_admin_access(request)
     if assistant is None:
         raise HTTPException(status_code=503, detail="Chatbot is not available.")
 
@@ -417,6 +467,7 @@ async def health_endpoint():
     uptime = round(time.time() - _start_time, 2)
 
     if assistant is None:
+        summary = get_llm_manager().get_health_summary(probe_local=False)
         return HealthResponse(
             status="degraded",
             pdf_count=0,
@@ -424,6 +475,10 @@ async def health_endpoint():
             pdf_dir="./pdfs",
             chroma_dir="./chroma_db",
             uptime_seconds=uptime,
+            llm_mode=summary.get("llm_mode"),
+            primary_provider=summary.get("primary_provider"),
+            secondary_provider=summary.get("secondary_provider"),
+            llm_ready=summary.get("llm_ready"),
         )
 
     info = assistant.get_health_info()
@@ -434,7 +489,33 @@ async def health_endpoint():
         pdf_dir=info.get("pdf_dir", "./pdfs"),
         chroma_dir=info.get("chroma_dir", "./chroma_db"),
         uptime_seconds=uptime,
+        llm_mode=info.get("llm_mode"),
+        primary_provider=info.get("primary_provider"),
+        secondary_provider=info.get("secondary_provider"),
+        llm_ready=info.get("llm_ready"),
     )
+
+
+@app.get("/diagnostics")
+async def diagnostics_endpoint(request: Request):
+    """Protected operational diagnostics: provider health, circuits, queues, throughput & memory."""
+    _require_admin_access(request)
+    uptime = round(time.time() - _start_time, 2)
+    diag = get_llm_manager().get_diagnostics(probe_providers=True)
+    diag["uptime_seconds"] = uptime
+    if assistant is not None:
+        try:
+            diag["vector_count"] = assistant.vector_store.get_collection_count()
+        except Exception:
+            diag["vector_count"] = 0
+    return diag
+
+
+@app.get("/llm/health")
+async def llm_health_endpoint(request: Request):
+    """Protected live LLM provider health probe."""
+    _require_admin_access(request)
+    return get_llm_manager().get_health_summary(probe_local=True)
 
 
 @app.get("/routes")

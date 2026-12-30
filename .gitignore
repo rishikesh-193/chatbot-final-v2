@@ -148,3 +148,10 @@ services/chronicles-worker/node_modules/
 services/chronicles-worker/.wrangler/
 services/chronicles-worker/dist/
 services/chronicles-worker/.dev.vars
+
+# Model weights and inference caches (never commit to Git)
+*.gguf
+*.safetensors
+models/
+ollama_models/
+.ollama/
